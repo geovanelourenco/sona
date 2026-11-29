@@ -92,6 +92,7 @@ export function App() {
                 }
           }
         />
+        <StaleBanner />
         {conn !== 'open' && (
           <div role="status" className="shrink-0 bg-warn/15 px-4 py-1.5 text-[12px] font-semibold text-warn-light">
             Sem conexão com o servidor. O áudio continua no servidor; reconectando…
@@ -130,5 +131,19 @@ export function App() {
         ))}
       </div>
     </>
+  );
+}
+
+/** A tela aberta veio de um build diferente do servidor (cache antigo). */
+function StaleBanner() {
+  const server = useMixer((s) => s.server);
+  if (!server || server.build === __SONA_BUILD__) return null;
+  return (
+    <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 bg-warn/15 px-4 py-1.5 text-[12px] font-semibold text-warn-light">
+      Esta tela é de outra versão do Sona (servidor {server.build.slice(0, 7)}). Recarregue para ver as funções novas.
+      <button type="button" onClick={() => location.reload()} className="rounded-md border border-warn/50 px-2 py-0.5 hover:bg-warn/20">
+        Recarregar
+      </button>
+    </div>
   );
 }

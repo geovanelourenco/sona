@@ -13,6 +13,8 @@ jobs:
       # ASIO: o cpal gera as ligações com o bindgen (precisa do LLVM, que vem no
       # runner) e baixa o kit da Steinberg sozinho durante o build.
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # Identificação do build: aparece em Configurações e avisa tela em cache.
+      SONA_BUILD: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

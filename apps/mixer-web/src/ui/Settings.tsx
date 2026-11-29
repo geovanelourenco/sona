@@ -123,10 +123,26 @@ export function Settings({ onClose }: { onClose: () => void }) {
           )}
         </section>
 
+        <VersionInfo />
+
         <p className="text-[11px] leading-relaxed text-muted">
           Esqueceu uma senha? No computador do servidor: <code className="font-mono text-subtle">sona-server password --app --clear</code> ou <code className="font-mono text-subtle">--remote --clear</code>.
         </p>
       </div>
     </div>
+  );
+}
+
+const short = (b: string) => (b === 'dev' ? 'dev' : b.slice(0, 7));
+
+/** Versão do servidor e da tela; avisa se forem builds diferentes. */
+function VersionInfo() {
+  const server = useMixer((s) => s.server);
+  const same = !server || server.build === __SONA_BUILD__;
+  return (
+    <p className="font-mono text-[11px] text-muted">
+      Sona {server?.version ?? '?'} · servidor {short(server?.build ?? '?')} · tela {short(__SONA_BUILD__)}
+      {!same && <span className="block font-sans text-warn-light">A tela é de outra versão. Recarregue com Ctrl + Shift + R.</span>}
+    </p>
   );
 }

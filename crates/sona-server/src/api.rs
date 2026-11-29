@@ -199,7 +199,9 @@ pub fn router(app: Shared, web_dir: Option<std::path::PathBuf>) -> Router {
     let api = match web_dir {
         Some(dir) if dir.join("index.html").exists() => {
             let index = dir.join("index.html");
-            api.fallback_service(tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index)))
+            api.fallback_service(crate::no_cache(
+                tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index)),
+            ))
         }
         _ => api,
     };
@@ -238,7 +240,7 @@ fn authed(app: &App, token: Option<&str>, peer: &SocketAddr) -> Result<(String, 
 }
 
 async fn health(State(app): State<Shared>) -> Json<Value> {
-    Json(json!({ "name": "sona", "version": env!("CARGO_PKG_VERSION"), "engine": app.engine_status() }))
+    Json(json!({ "name": "sona", "version": env!("CARGO_PKG_VERSION"), "build": crate::BUILD, "engine": app.engine_status() }))
 }
 
 /// Sem token: diz à tela de entrada o que pedir.
@@ -491,6 +493,8 @@ async fn session(app: Shared, socket: WebSocket, name: String, token: String) {
         "state": app.store.lock().unwrap().snapshot(),
         "engine": app.engine_status(),
         "player": app.player.snapshot(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "build": crate::BUILD,
     });
     if sink.send(Message::Text(hello.to_string().into())).await.is_err() {
         app.clients.fetch_sub(1, Relaxed);

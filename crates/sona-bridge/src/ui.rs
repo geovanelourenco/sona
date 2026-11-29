@@ -13,6 +13,15 @@ use std::sync::Arc;
 
 type S = State<Arc<Bridge>>;
 
+/// A tela sempre confere com o bridge (evita versão antiga em cache).
+fn no_cache<T>(svc: T) -> tower_http::set_header::SetResponseHeader<T, axum::http::HeaderValue> {
+    tower_http::set_header::SetResponseHeader::overriding(
+        svc,
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    )
+}
+
 pub fn router(b: Arc<Bridge>, web: Option<std::path::PathBuf>) -> Router {
     let r = Router::new()
         .route("/api/status", get(status))
@@ -25,11 +34,11 @@ pub fn router(b: Arc<Bridge>, web: Option<std::path::PathBuf>) -> Router {
         Some(dir) if dir.join("bridge.html").exists() => {
             // A pasta é a mesma do console: a raiz tem de abrir bridge.html, não index.html.
             let index = dir.join("bridge.html");
-            r.route_service("/", tower_http::services::ServeFile::new(index.clone())).fallback_service(
+            r.route_service("/", no_cache(tower_http::services::ServeFile::new(index.clone()))).fallback_service(no_cache(
                 tower_http::services::ServeDir::new(dir)
                     .append_index_html_on_directories(false)
                     .fallback(tower_http::services::ServeFile::new(index)),
-            )
+            ))
         }
         _ => r,
     };

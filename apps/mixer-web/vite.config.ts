@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 // Duas páginas: o console (index.html) e a tela do Sona Bridge (bridge.html).
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Identificação do build (o CI passa o commit). Comparada com a do servidor.
+  define: { __SONA_BUILD__: JSON.stringify(process.env.SONA_BUILD ?? 'dev') },
   build: {
     rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), bridge: fileURLToPath(new URL('./bridge.html', import.meta.url)) } },
   },

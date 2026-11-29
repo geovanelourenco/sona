@@ -18,6 +18,8 @@ interface Store {
   state: ServerState | null;
   engine: EngineStatus | null;
   player: PlayerState | null;
+  /** Versão e build do servidor (do `hello`). */
+  server: { version: string; build: string } | null;
   playerTick: PlayerTick | null;
   toasts: Toast[];
   /** Motivo de ter voltado à tela de entrada (ex.: senha trocada). */
@@ -94,6 +96,7 @@ export const useMixer = create<Store>((set, get) => ({
   state: null,
   engine: null,
   player: null,
+  server: null,
   playerTick: null,
   toasts: [],
   loginNotice: null,
@@ -119,7 +122,7 @@ export const useMixer = create<Store>((set, get) => ({
       const m = JSON.parse(e.data);
       switch (m.type) {
         case 'hello':
-          set({ conn: 'open', name: m.name, session: m.session, state: m.state, engine: m.engine, player: m.player ?? null });
+          set({ conn: 'open', name: m.name, session: m.session, state: m.state, engine: m.engine, player: m.player ?? null, server: m.build ? { version: m.version, build: m.build } : null });
           break;
         case 'player':
           set({ player: m.player });

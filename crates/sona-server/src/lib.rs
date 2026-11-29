@@ -13,6 +13,24 @@ pub mod net;
 pub mod player;
 pub mod state;
 
+/// Identificação do build (commit no instalador; "dev" fora do CI). A tela
+/// compara com a dela para avisar quando está desatualizada.
+pub const BUILD: &str = match option_env!("SONA_BUILD") {
+    Some(b) => b,
+    None => "dev",
+};
+
+/// Arquivos da interface com `Cache-Control: no-cache`: a janela sempre
+/// confere com o servidor (os assets têm hash no nome; a resposta é 304 quando
+/// nada mudou). Sem isso, uma versão nova pode abrir com a tela antiga em cache.
+pub fn no_cache<S>(svc: S) -> tower_http::set_header::SetResponseHeader<S, axum::http::HeaderValue> {
+    tower_http::set_header::SetResponseHeader::overriding(
+        svc,
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    )
+}
+
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;

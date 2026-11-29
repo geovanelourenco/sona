@@ -130,7 +130,7 @@ HTTP:
 
 | Rota | Token | Uso |
 |---|---|---|
-| `GET /api/health` | não | versão e estado do motor |
+| `GET /api/health` | não | versão, build (commit do instalador) e estado do motor |
 | `GET /api/access` | não | `local`, `setup_needed`, `app_password`, `remote_enabled`, `lan_urls` |
 | `POST /api/login` | não | `password`, `name` → `token`, `name`. 401 senha errada, 403 remoto desligado, 429 bloqueio |
 | `POST /api/access` | sim | `app_password`, `remote_password` (texto ou `null`), `finish_setup` |
@@ -144,7 +144,8 @@ HTTP:
 | `PUT` / `DELETE /api/player/songs/{id}/files/{arquivo}` | sim | corpo cru do arquivo de áudio (sem limite de tamanho, gravado em partes) / tira a faixa |
 
 Interface estática na raiz (servida também para a rede, para mostrar a tela de
-entrada). Regras de acesso: ADR 0005.
+entrada), com `Cache-Control: no-cache`. O `hello` traz `version` e `build`; a
+tela compara com o build dela e avisa quando está desatualizada (cache antigo). Regras de acesso: ADR 0005.
 
 ## 7. Persistência
 
