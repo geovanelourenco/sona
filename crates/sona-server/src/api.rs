@@ -190,6 +190,9 @@ pub fn router(app: Shared, web_dir: Option<std::path::PathBuf>) -> Router {
         .route("/api/ws", get(ws))
         .route("/api/bridge", get(bridge_ws))
         .route("/api/player", get(player_get).post(player_action))
+        .route("/api/player/browse", get(player_browse))
+        .route("/api/player/roots", axum::routing::post(player_roots))
+        .route("/api/player/import", axum::routing::post(player_import))
         .route("/api/player/songs", axum::routing::post(player_create))
         .route("/api/player/songs/{id}", axum::routing::post(player_update).delete(player_delete))
         .route(
@@ -748,6 +751,70 @@ async fn player_action(
     match res {
         Ok(()) => Json(app.player.snapshot()).into_response(),
         Err(e) => bad(e),
+    }
+}
+
+/// `GET /api/player/browse?path=` — pastas e arquivos de áudio dentro das pastas da biblioteca.
+async fn player_browse(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let roots = app.player.lib.lock().unwrap().roots.clone();
+    let path = q.get("path").cloned().unwrap_or_default();
+    match tokio::task::spawn_blocking(move || crate::player::library::browse(&roots, &path)).await {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => bad(e),
+        Err(_) => bad("Falha interna.".into()),
+    }
+}
+
+/// `POST /api/player/roots` `{"roots": ["C:\\Cultos", …]}` — pastas da biblioteca.
+async fn player_roots(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(v): Json<Value>,
+) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let roots: Vec<String> =
+        v["roots"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    match app.player.set_roots(&roots) {
+        Ok(()) => {
+            app.player_changed();
+            Json(app.player.snapshot()).into_response()
+        }
+        Err(e) => bad(e),
+    }
+}
+
+/// `POST /api/player/import` `{"path": "…"}` — importa uma pasta multitrack como música.
+async fn player_import(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(v): Json<Value>,
+) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let roots = app.player.lib.lock().unwrap().roots.clone();
+    let path = v["path"].as_str().unwrap_or("").to_string();
+    let app2 = app.clone();
+    let res = tokio::task::spawn_blocking(move || crate::player::library::import_folder(&app2.player, &roots, &path)).await;
+    match res {
+        Ok(Ok(r)) => {
+            app.player_changed();
+            Json(json!({ "id": r.id, "tracks": r.tracks, "failed": r.failed.iter().map(|(f, e)| json!({ "file": f, "error": e })).collect::<Vec<_>>() })).into_response()
+        }
+        Ok(Err(e)) => bad(e),
+        Err(_) => bad("Falha interna.".into()),
     }
 }
 

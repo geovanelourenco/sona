@@ -7,6 +7,7 @@
 //! entram na soma: vão para o canal "Click + guia", que só toca nos fones.
 
 pub mod decode;
+pub mod library;
 pub mod pitch;
 
 use crate::audio::player_rt::{PlayerRt, PlayerShared, DEST_CUE, DEST_OWN, DEST_SUM, STRIDE};
@@ -123,6 +124,8 @@ pub struct Song {
     pub tracks: Vec<TrackMeta>,
     /// Partes da música, em ordem de tempo.
     pub sections: Vec<Section>,
+    /// Pasta de onde a música foi importada (vazio = enviada pelo navegador).
+    pub source: String,
     /// Tom da música, em semitons (-6 a +6). As faixas que acompanham o tom tocam renderizadas.
     pub key_shift: i32,
 }
@@ -150,13 +153,15 @@ pub struct Library {
     pub master_db: f32,
     /// Mute geral do player (todas as faixas).
     pub master_mute: bool,
+    /// Pastas do computador onde a biblioteca navega.
+    pub roots: Vec<String>,
     /// Para no fim de cada música (senão, toca a próxima).
     pub stop_at_end: bool,
 }
 
 impl Default for Library {
     fn default() -> Self {
-        Library { songs: Vec::new(), mode: Mode::Simple, master_db: 0.0, master_mute: false, stop_at_end: true }
+        Library { songs: Vec::new(), mode: Mode::Simple, master_db: 0.0, master_mute: false, roots: Vec::new(), stop_at_end: true }
     }
 }
 
@@ -607,6 +612,31 @@ impl Player {
         Ok(())
     }
 
+    pub fn set_source(&self, id: &str, source: &str) {
+        if let Some(s) = self.lib.lock().unwrap().songs.iter_mut().find(|s| s.id == id) {
+            s.source = source.to_string();
+        }
+        self.save();
+    }
+
+    /// Troca as pastas da biblioteca (só as que existem).
+    pub fn set_roots(&self, roots: &[String]) -> Result<(), String> {
+        let mut clean = Vec::new();
+        for r in roots {
+            let p = std::fs::canonicalize(r.trim()).map_err(|_| format!("Pasta não encontrada: {r}"))?;
+            if !p.is_dir() {
+                return Err(format!("Isso não é uma pasta: {r}"));
+            }
+            let s = p.to_string_lossy().into_owned();
+            if !clean.contains(&s) {
+                clean.push(s);
+            }
+        }
+        self.lib.lock().unwrap().roots = clean;
+        self.save();
+        Ok(())
+    }
+
     pub fn reorder(&self, ids: &[String]) {
         let mut lib = self.lib.lock().unwrap();
         lib.songs.sort_by_key(|s| ids.iter().position(|i| *i == s.id).unwrap_or(usize::MAX));
@@ -648,13 +678,14 @@ impl Player {
         let songs: Vec<Value> = lib
             .songs
             .iter()
-            .map(|s| json!({ "id": s.id, "name": s.name, "bpm": s.bpm, "key": s.key, "seconds": s.seconds(), "tracks": s.tracks, "sections": s.sections, "key_shift": s.key_shift }))
+            .map(|s| json!({ "id": s.id, "name": s.name, "bpm": s.bpm, "key": s.key, "seconds": s.seconds(), "tracks": s.tracks, "sections": s.sections, "key_shift": s.key_shift, "source": s.source }))
             .collect();
         json!({
             "songs": songs,
             "mode": lib.mode,
             "master_db": lib.master_db,
             "master_mute": lib.master_mute,
+            "roots": lib.roots,
             "stop_at_end": lib.stop_at_end,
             "current": current,
             "playing": self.sh.playing.load(Relaxed),

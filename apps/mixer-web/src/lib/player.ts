@@ -25,6 +25,8 @@ export interface PlayerSong {
   seconds: number;
   tracks: PlayerTrack[];
   sections: { name: string; at: number }[];
+  /** Pasta de onde veio (vazio = enviada pelo navegador). */
+  source?: string;
   /** Tom da música em semitons (-6 a +6). */
   key_shift: number;
 }
@@ -34,6 +36,8 @@ export interface PlayerState {
   mode: 'simple' | 'split';
   master_db: number;
   master_mute: boolean;
+  /** Pastas do computador onde a biblioteca navega. */
+  roots?: string[];
   stop_at_end: boolean;
   current: string | null;
   playing: boolean;
@@ -85,7 +89,14 @@ async function call<T = unknown>(method: string, url: string, body?: unknown): P
   return j as T;
 }
 
+export interface BrowseEntry { kind: 'dir' | 'file'; name: string; path: string; audio?: number; multitrack?: boolean; bytes?: number }
+export interface Browse { path: string; parent: string | null; entries: BrowseEntry[] }
+export interface ImportResult { id: string; tracks: number; failed: { file: string; error: string }[] }
+
 export const playerApi = {
+  browse: (path: string) => call<Browse>('GET', `/api/player/browse?path=${encodeURIComponent(path)}`),
+  importFolder: (path: string) => call<ImportResult>('POST', '/api/player/import', { path }),
+  setRoots: (roots: string[]) => call('POST', '/api/player/roots', { roots }),
   action: (action: string, extra: Record<string, unknown> = {}) => call<PlayerState>('POST', '/api/player', { action, ...extra }),
   create: (name: string) => call<{ id: string }>('POST', '/api/player/songs', { name }),
   update: (id: string, patch: Record<string, unknown>) => call('POST', `/api/player/songs/${encodeURIComponent(id)}`, patch),

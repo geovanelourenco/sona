@@ -133,6 +133,14 @@ entrada 1 deve aparecer no "Ch 1").
   "MT …"). A saída padrão é o modo `simple` (soma) ou `split` (canal próprio).
   Destinos que são canais já existentes da mesa não existem: o motor não soma
   uma faixa dentro de um canal que tem entrada própria.
+- Biblioteca: o Sona navega só nas pastas escolhidas (`roots`; sem `..`, sem
+  atalhos que saiam delas). Pasta com 2 ou mais arquivos de áudio é multitrack
+  e pode ser importada: cada arquivo é copiado, decodificado inteiro e
+  conferido (arquivo cortado ou corrompido é recusado, com o motivo) e entra
+  como faixa. A música guarda a pasta de origem (`source`); a mesma pasta não
+  entra duas vezes. Google Drive não existe: exige uma conta Google
+  autorizada para o Sona. Rotas: `GET /api/player/browse?path=`,
+  `POST /api/player/roots` (`roots`), `POST /api/player/import` (`path`).
 - Mute geral (`master_mute`): silencia todas as faixas; atalho M.
 - Partes (`sections`): nome e tempo; até 64 por música, em ordem de tempo.
   Atalhos: Espaço toca/pausa, ← volta ao começo da parte (ou à anterior se

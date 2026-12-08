@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { fmtDb, fmtTime, isAudioFile, playerApi, shiftKey, transposes, type PlayerSong, type PlayerState, type PlayerTrack } from '../lib/player';
 import { useMixer } from '../lib/store';
+import { Library } from './Library';
 import { Btn, Card, Switch, Toggle, cx } from './kit';
 
 interface Upload {
@@ -114,6 +115,7 @@ export function Player() {
     <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-4 overflow-auto p-4">
       <aside className="flex w-full flex-col gap-3 lg:w-[280px]">
         <Setlist player={player} run={run} />
+        <Library player={player} run={run} />
         <DropZone onFiles={newSong} upload={upload} />
       </aside>
       <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
@@ -169,7 +171,7 @@ function Setlist({ player, run }: { player: PlayerState; run: (p: Promise<unknow
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[13px] font-bold text-text">{s.name}</span>
                   <span className="text-[11px] text-muted">
-                    {[s.bpm ? `${s.bpm} BPM` : null, s.key || null, `${s.tracks.length} faixas`].filter(Boolean).join(' · ')}
+                    {[s.bpm ? `${s.bpm} BPM` : null, s.key || null, `${s.tracks.length} ${s.tracks.length === 1 ? 'faixa' : 'faixas'}`].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 <span className="font-mono text-[11px] text-subtle">{fmtTime(s.seconds)}</span>
@@ -284,7 +286,7 @@ function Transport({ player, song, run, onAdd }: { player: PlayerState; song: Pl
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="truncate text-[24px] font-extrabold tracking-tight text-hi">{song.name}</h1>
           <span className="text-[12.5px] text-subtle">
-            {[song.bpm ? `${song.bpm} BPM` : null, song.key || null, `${song.tracks.length} faixas`].filter(Boolean).join(' · ')}
+            {[song.bpm ? `${song.bpm} BPM` : null, song.key || null, `${song.tracks.length} ${song.tracks.length === 1 ? 'faixa' : 'faixas'}`].filter(Boolean).join(' · ')}
           </span>
         </div>
         <div className="flex items-center gap-2">
