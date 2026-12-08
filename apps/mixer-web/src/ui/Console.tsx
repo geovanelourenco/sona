@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMixer } from '../lib/store';
 import { BUS_KIND_LABEL } from '../lib/types';
-import { BusStrip } from './BusStrip';
+import { OutputsDrawer } from './OutputsDrawer';
 import { DcaBar } from './DcaBar';
 import { Detail } from './Detail';
 import { Strip } from './Strip';
@@ -48,11 +48,7 @@ export function Console() {
             ),
           )}
         </div>
-        <div className="flex min-h-0 shrink-0 gap-1.5 border-l border-line/70 pl-3">
-          {st.mixer.buses.map((b, i) => (
-            <BusStrip key={i} index={i} bus={b} active={layer === i} onLayer={() => setLayer(layer === i ? null : i)} />
-          ))}
-        </div>
+        <OutputsDrawer layer={layer} setLayer={setLayer} />
       </div>
       {selected !== null && <Detail index={selected} onClose={() => setSelected(null)} />}
     </div>
