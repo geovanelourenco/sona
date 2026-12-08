@@ -45,6 +45,8 @@ pub struct AudioConfig {
     /// 1 (equilibrado) ou 0,5 (baixa latência). A reserva ainda cresce sozinha
     /// quando a entrada fica sem dados.
     pub input_slack: f32,
+    /// Fila de jitter dos bridges: 0 = cabo, 1 = Wi-Fi bom, 2 = Wi-Fi instável.
+    pub net_profile: u8,
 }
 
 impl Default for AudioConfig {
@@ -56,6 +58,7 @@ impl Default for AudioConfig {
             primary_channels: 0,
             secondary: Vec::new(),
             input_slack: 1.0,
+            net_profile: 0,
         }
     }
 }
@@ -72,6 +75,9 @@ impl AudioConfig {
     pub fn validate(&self) -> Result<(), String> {
         if !(0.5..=4.0).contains(&self.input_slack) {
             return Err("A sobra da entrada deve ficar entre 0,5 e 4 blocos.".into());
+        }
+        if self.net_profile > 2 {
+            return Err("Perfil de rede: 0 (cabo), 1 (Wi-Fi bom) ou 2 (Wi-Fi instável).".into());
         }
         if ![44_100, 48_000, 96_000].contains(&self.sample_rate) {
             return Err("Taxa de amostragem aceita: 44100, 48000 ou 96000 Hz.".into());

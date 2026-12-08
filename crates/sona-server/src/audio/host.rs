@@ -223,7 +223,7 @@ impl AudioHost {
         let mut slots = Vec::new();
         let mut net = Vec::new();
         for i in 0..NET_SLOTS {
-            let (slot, rt) = netslot::make(i, cfg.sample_rate);
+            let (slot, rt) = netslot::make(i, cfg.sample_rate, cfg.net_profile);
             slots.push(slot);
             net.push(rt);
         }

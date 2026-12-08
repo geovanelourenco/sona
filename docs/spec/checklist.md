@@ -39,6 +39,7 @@ Legenda: ✅ feito e verificado · 🟡 parcial · ⏳ não começado · 🔧 de
 |---|---|
 | 24 mono + 4 estéreo de rede, ≥ 4 buses estéreo | 🟡 bench: 7 % do orçamento a 128 amostras, média. Picos isolados acima do orçamento sem prioridade de tempo real. Ver `docs/evidence`. |
 | Latência LAN < 20 ms | 🟡 ~14 ms por sentido sem rede física (fila 12 ms + pacote 2,5 ms + bloco); 🔧 medir na LAN |
+| Rede dos bridges: perfis (cabo, Wi-Fi bom, Wi-Fi instável) | 🟡 | Fila de jitter inicial/teto por perfil (`netslot::NET_PROFILES`) e conta de latência estimada na vista Áudio. Proteção contra perda por redundância de pacotes (×2 de banda) NÃO feita: muda o protocolo (sona-net, servidor, bridge, plugin do OBS). 🔧 Não medido em Wi-Fi real. |
 | 2 h sem underrun | 🔧 precisa do hardware alvo |
 | Entrada da mesa sem dados (robotizado) | 🟡 reserva ajustável e adaptativa na fila de entrada (`InputGate`, 3 testes); contadores na vista Áudio. 🔧 Não medido no Windows: ler `input_starved` e `input_reserve` em `/api/health` durante o problema. |
 

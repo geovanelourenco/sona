@@ -16,6 +16,13 @@ const SLACK_PROFILES = [
   { slack: 0.5, label: 'Baixa latência' },
 ];
 
+// Espelho de NET_PROFILES em audio/netslot.rs: fila inicial e teto, em ms.
+const NET_PROFILES = [
+  { label: 'Cabo', hint: 'Ethernet na mesma rede', start: 12, max: 80 },
+  { label: 'Wi-Fi bom', hint: 'Wi-Fi 5 GHz próximo do roteador', start: 30, max: 120 },
+  { label: 'Wi-Fi instável', hint: 'Sinal fraco ou rede cheia', start: 60, max: 200 },
+];
+
 interface AudioConfig {
   sample_rate: number;
   block: number;
@@ -23,6 +30,7 @@ interface AudioConfig {
   primary_channels: number;
   secondary: Secondary[];
   input_slack: number;
+  net_profile?: number;
 }
 export interface DeviceStatus {
   role: 'principal' | 'entrada' | 'saída';
@@ -261,6 +269,33 @@ export function AudioSetup() {
             <b className={cx((engine?.late_blocks ?? 0) > 0 && 'text-warn-light')}>{engine?.late_blocks ?? 0}</b> · reserva atual:{' '}
             <b>{(((engine?.input_reserve ?? 0) / (cfg.sample_rate || 48000)) * 1000).toFixed(1)} ms</b>
           </p>
+        </Card>
+        <Card title="Rede dos bridges">
+          <div role="group" aria-label="Perfil de rede" className="flex gap-1 rounded-lg bg-black/40 p-1">
+            {NET_PROFILES.map((p, i) => (
+              <button
+                key={p.label}
+                type="button"
+                title={p.hint}
+                aria-pressed={(cfg.net_profile ?? 0) === i}
+                onClick={() => set({ net_profile: i })}
+                className={cx('h-8 flex-1 rounded-md text-[12px] font-bold', (cfg.net_profile ?? 0) === i ? 'bg-accent text-white' : 'text-subtle')}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const np = NET_PROFILES[cfg.net_profile ?? 0] ?? NET_PROFILES[0]!;
+            const blockMs = (cfg.block / cfg.sample_rate) * 1000;
+            const est = (q: number) => (q + 2.5 + blockMs).toFixed(0);
+            return (
+              <p className="text-[11.5px] text-muted">
+                Latência estimada de um bridge até a mesa: cerca de {est(np.start)} ms (fila {np.start} ms + pacote 2,5 ms + bloco {blockMs.toFixed(1)} ms), podendo subir até {est(np.max)} ms se a rede
+                piorar. É uma conta, não uma medição. Mais proteção = mais atraso. Vale ao aplicar.
+              </p>
+            );
+          })()}
         </Card>
         <Card title="Aplicar">
           <p className="text-[12px] text-subtle">{dirty ? 'Há mudanças não aplicadas. O som para por cerca de 1 s ao aplicar; o mix e as cenas ficam como estão.' : 'Tudo aplicado.'}</p>
