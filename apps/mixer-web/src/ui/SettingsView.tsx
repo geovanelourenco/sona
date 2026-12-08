@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { AudioSetup } from './AudioSetup';
+import { ShowBackups } from './ShowBackups';
 import { AccessSettings, VersionInfo } from './Settings';
 import { cx } from './kit';
 
-type Section = 'audio' | 'acesso' | 'sobre';
+type Section = 'audio' | 'show' | 'acesso' | 'sobre';
 const NAV: [Section, string][] = [
   ['audio', 'Áudio'],
+  ['show', 'Show'],
   ['acesso', 'Acesso'],
   ['sobre', 'Sobre'],
 ];
@@ -31,6 +33,7 @@ export function SettingsView({ onAccessChanged }: { onAccessChanged: () => void 
       </nav>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {sec === 'audio' && <AudioSetup />}
+        {sec === 'show' && <ShowBackups />}
         {sec === 'acesso' && (
           <div className="p-6">
             <h2 className="mb-4 text-[16px] font-bold text-hi">Acesso</h2>

@@ -205,6 +205,15 @@ das sessões, da senha do app e da senha remota; `setup_done`) e
 `data/multitrack/library.json` (repertório, modo, mix por faixa).
 Gravação 0,5 s depois da última mudança e no desligamento.
 
+Cópias do show: `data/backups/show-<segundos>-<nome>.json` (mix, cenas, ordem e
+músicas ligadas), até 30; restaurar guarda antes uma cópia `antes-de-restaurar`.
+Rotas `GET/POST /api/show/backups` e `POST /api/show/restore`.
+
+Rede dos bridges: `net_profile` em `data/audio.json` (0 cabo: fila 12 ms, teto
+80 ms; 1 Wi-Fi bom: 30/120 ms; 2 Wi-Fi instável: 60/200 ms), aplicado ao abrir o
+motor. A latência mostrada na tela é estimada, não medida. Redundância de
+pacotes (proteção contra perda) não existe.
+
 ## 8. Requisitos e onde são verificados
 
 Ver `docs/spec/checklist.md`.

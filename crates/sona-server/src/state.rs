@@ -708,6 +708,80 @@ impl Store {
         self.dirty
     }
 
+    fn backups_dir(&self) -> PathBuf {
+        self.path.parent().map(|p| p.join("backups")).unwrap_or_else(|| PathBuf::from("backups"))
+    }
+
+    /// Guarda uma cópia do show (mix, cenas, ordem e músicas ligadas). Mantém as 30 mais novas.
+    pub fn backup_create(&mut self, label: &str) -> Result<String, String> {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let clean: String = label.chars().filter(|c| c.is_alphanumeric() || *c == '-').take(24).collect();
+        let mut name = format!("show-{secs:012}");
+        if !clean.is_empty() {
+            name = format!("{name}-{clean}");
+        }
+        let mut n = 0;
+        let dir = self.backups_dir();
+        let mut file = format!("{name}.json");
+        while dir.join(&file).exists() {
+            n += 1;
+            file = format!("{name}-{n}.json");
+        }
+        let p = Persisted {
+            format: STATE_FORMAT,
+            mixer: self.mixer.clone(),
+            scenes: self.scenes.clone(),
+            scene_order: self.scene_order.clone(),
+            scene_songs: self.scene_songs.clone(),
+        };
+        let bytes = serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        write_atomic(&dir.join(&file), &bytes).map_err(|e| e.to_string())?;
+        let mut all = self.backup_list();
+        while all.len() > 30 {
+            if let Some(old) = all.pop() {
+                let _ = std::fs::remove_file(dir.join(&old.0));
+            }
+        }
+        Ok(file)
+    }
+
+    /// Cópias guardadas: (arquivo, segundos desde 1970, bytes), da mais nova para a mais velha.
+    pub fn backup_list(&self) -> Vec<(String, u64, u64)> {
+        let mut out: Vec<(String, u64, u64)> = std::fs::read_dir(self.backups_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let f = e.file_name().to_string_lossy().into_owned();
+                let secs = f.strip_prefix("show-")?.get(..12)?.parse().ok()?;
+                f.ends_with(".json").then(|| (f, secs, e.metadata().map(|m| m.len()).unwrap_or(0)))
+            })
+            .collect();
+        out.sort_by(|a, b| b.0.cmp(&a.0));
+        out
+    }
+
+    /// Volta ao show de uma cópia. Antes, guarda o estado atual para poder desfazer.
+    pub fn backup_restore(&mut self, file: &str) -> Result<(), PatchError> {
+        if !self.backup_list().iter().any(|b| b.0 == file) {
+            return Err(PatchError::Invalid("Essa cópia não existe.".into()));
+        }
+        let bytes = std::fs::read(self.backups_dir().join(file)).map_err(|e| PatchError::Invalid(e.to_string()))?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|e| PatchError::Invalid(format!("Cópia ilegível: {e}")))?;
+        let p = migrate(value).map_err(|e| PatchError::Invalid(format!("Cópia ilegível: {e}")))?;
+        let mut mixer = p.mixer;
+        let mut scenes = p.scenes;
+        adopt_primary_inputs(&mut mixer, &mut scenes, &self.io);
+        apply_desk_layout(&mut mixer, &mut scenes, &self.io);
+        self.backup_create("antes-de-restaurar").map_err(PatchError::Invalid)?;
+        self.commit(mixer)?;
+        self.scenes = scenes;
+        self.scene_order = p.scene_order;
+        self.scene_songs = p.scene_songs;
+        Ok(())
+    }
+
     pub fn save(&mut self) {
         let p = Persisted {
             format: STATE_FORMAT,
@@ -1015,5 +1089,51 @@ mod scene_tests {
         s.recall_scene("Velha").unwrap();
         assert_eq!(s.mixer.channels[0].fader_db, -4.0);
         assert_eq!(s.mixer.channels[0].name, "Voz");
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+    use crate::audio::{config::AudioConfig, host::plan_io};
+
+    fn store(tag: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!("sona-bkp-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (io, ..) = plan_io(&AudioConfig { primary: "sim".into(), ..Default::default() });
+        let layout = io.to_layout(48_000, 256);
+        Store::load(dir.join("state.json"), io, layout).0
+    }
+
+    #[test]
+    fn copia_e_restaura_mix_e_cenas() {
+        let mut st = store("ida");
+        st.save_scene("Culto");
+        let file = st.backup_create("manha").unwrap();
+        let gain = st.mixer.channels[0].trim_db;
+        st.mixer.channels[0].trim_db = gain + 6.0;
+        st.delete_scene("Culto");
+        assert!(st.scene_names().is_empty());
+        st.backup_restore(&file).unwrap();
+        assert_eq!(st.mixer.channels[0].trim_db, gain);
+        assert_eq!(st.scene_names(), vec!["Culto".to_string()]);
+        // restaurar guardou o estado de antes
+        assert!(st.backup_list().iter().any(|b| b.0.contains("antes-de-restaurar")));
+    }
+
+    #[test]
+    fn nome_fora_da_lista_e_recusado() {
+        let mut st = store("nome");
+        assert!(st.backup_restore("../state.json").is_err());
+        assert!(st.backup_restore("show-000000000001.json").is_err());
+    }
+
+    #[test]
+    fn guarda_so_as_30_mais_novas() {
+        let mut st = store("max");
+        for _ in 0..35 {
+            st.backup_create("").unwrap();
+        }
+        assert_eq!(st.backup_list().len(), 30);
     }
 }

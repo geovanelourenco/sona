@@ -190,6 +190,8 @@ pub fn router(app: Shared, web_dir: Option<std::path::PathBuf>) -> Router {
         .route("/api/ws", get(ws))
         .route("/api/bridge", get(bridge_ws))
         .route("/api/player", get(player_get).post(player_action))
+        .route("/api/show/backups", get(backups_list).post(backups_create))
+        .route("/api/show/restore", axum::routing::post(backups_restore))
         .route("/api/player/browse", get(player_browse))
         .route("/api/player/roots", axum::routing::post(player_roots))
         .route("/api/player/import", axum::routing::post(player_import))
@@ -382,6 +384,62 @@ async fn state(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketA
     match authed(&app, bearer(&headers), &peer) {
         Ok(_) => Json(app.store.lock().unwrap().snapshot()).into_response(),
         Err(r) => r,
+    }
+}
+
+fn backups_json(app: &Shared) -> Value {
+    let list: Vec<Value> = app
+        .store
+        .lock()
+        .unwrap()
+        .backup_list()
+        .into_iter()
+        .map(|(file, secs, bytes)| json!({ "file": file, "secs": secs, "bytes": bytes }))
+        .collect();
+    json!({ "backups": list })
+}
+
+async fn backups_list(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    match authed(&app, bearer(&headers), &peer) {
+        Ok(_) => Json(backups_json(&app)).into_response(),
+        Err(r) => r,
+    }
+}
+
+async fn backups_create(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(v): Json<Value>,
+) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let label = v["label"].as_str().unwrap_or("").to_string();
+    let made = app.store.lock().unwrap().backup_create(&label);
+    match made {
+        Ok(_) => Json(backups_json(&app)).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn backups_restore(
+    State(app): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(v): Json<Value>,
+) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let file = v["file"].as_str().unwrap_or("").to_string();
+    let done = app.store.lock().unwrap().backup_restore(&file);
+    match done {
+        Ok(()) => {
+            app.broadcast_state(0);
+            Json(backups_json(&app)).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
     }
 }
 
