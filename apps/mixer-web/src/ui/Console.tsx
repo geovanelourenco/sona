@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMixer } from '../lib/store';
 import { BUS_KIND_LABEL } from '../lib/types';
 import { BusStrip } from './BusStrip';
+import { DcaBar } from './DcaBar';
 import { Detail } from './Detail';
 import { Strip } from './Strip';
 import { cx } from './kit';
@@ -38,6 +39,7 @@ export function Console() {
           ))}
         </div>
       )}
+      <DcaBar tag={activeTag} />
       <div className="flex min-h-0 flex-1 gap-3 px-4 pb-3">
         <div className="flex min-h-0 min-w-0 flex-1 gap-1.5 overflow-x-auto overflow-y-hidden pb-1">
           {st.mixer.channels.map((ch, i) =>

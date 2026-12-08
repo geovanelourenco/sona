@@ -403,6 +403,7 @@ impl Store {
             scene_order: Vec::new(),
             scene_songs: BTreeMap::new(),
         });
+        mixer.ensure_dcas();
         let adopted = adopt_primary_inputs(&mut mixer, &mut scenes, &io);
         let adopted = apply_desk_layout(&mut mixer, &mut scenes, &io) || adopted;
         let (rt, disconnected) = runtime_config(&mixer, &io);
@@ -771,6 +772,7 @@ impl Store {
         let value: Value = serde_json::from_slice(&bytes).map_err(|e| PatchError::Invalid(format!("Cópia ilegível: {e}")))?;
         let p = migrate(value).map_err(|e| PatchError::Invalid(format!("Cópia ilegível: {e}")))?;
         let mut mixer = p.mixer;
+        mixer.ensure_dcas();
         let mut scenes = p.scenes;
         adopt_primary_inputs(&mut mixer, &mut scenes, &self.io);
         apply_desk_layout(&mut mixer, &mut scenes, &self.io);
@@ -1119,6 +1121,21 @@ mod backup_tests {
         assert_eq!(st.scene_names(), vec!["Culto".to_string()]);
         // restaurar guardou o estado de antes
         assert!(st.backup_list().iter().any(|b| b.0.contains("antes-de-restaurar")));
+    }
+
+    #[test]
+    fn grupos_dca_existem_e_aceitam_ajuste() {
+        let mut st = store("dca");
+        assert_eq!(st.mixer.dcas.len(), sona_core::DCA_COUNT);
+        st.patch("/dcas/0", serde_json::json!({"mute": true, "name": "Banda"})).unwrap();
+        st.patch("/channels/0", serde_json::json!({"dca": 1, "mute_safe": true})).unwrap();
+        assert!(st.mixer.dcas[0].mute);
+        assert_eq!(st.mixer.channels[0].dca, 1);
+        // sobrevive à cópia e à restauração
+        let f = st.backup_create("g").unwrap();
+        st.patch("/dcas/0", serde_json::json!({"mute": false})).unwrap();
+        st.backup_restore(&f).unwrap();
+        assert!(st.mixer.dcas[0].mute);
     }
 
     #[test]

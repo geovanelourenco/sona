@@ -60,6 +60,15 @@ Em bus valem faders (fader, limitador e fone), mute e envios.
   `scene.song` (`name`, `song`), `scene.scope` (`name`, `bus`, `index`, `bits`).
   Recall Safe é `patch` em `/channels/N/safe` e `/buses/N/safe`.
 
+### Grupos DCA e Mute Safe
+
+`MixerConfig.dcas` (8 grupos: nome, `fader_db`, `mute`); cada canal guarda os
+grupos de que participa em `dca` (bits) e `mute_safe`. Em `plan::compile`, o
+fader efetivo do canal é o dele mais o deslocamento de cada grupo (limitado a
++10 dB; grupo em −∞ silencia), e o mute do grupo cala o canal, exceto se ele
+tem Mute Safe. Os bits `dca` e `mute_safe` não entram no escopo das cenas
+(valem sempre no mix vivo).
+
 ## 3. Tipos de bus
 
 | Tipo | Uso | Regras |

@@ -2,7 +2,7 @@ import { ArrowCounterClockwise, X } from '@phosphor-icons/react';
 import { COMP_DEFAULT, EQ_BANDS_DEFAULT, GATE_DEFAULT, INPUT_DEFAULT } from '../lib/defaults';
 import { fmtDb, fmtFreq, OFF_DB } from '../lib/level';
 import { useMixer } from '../lib/store';
-import type { ChannelConfig, EqBandKind } from '../lib/types';
+import { DCA_COUNT, SCOPE_CATEGORIES, type ChannelConfig, type EqBandKind } from '../lib/types';
 import { EqCurve } from './EqCurve';
 import { Card, cx, Param, Switch } from './kit';
 import { sourceLabel, withSend } from './Strip';
@@ -14,6 +14,7 @@ const KIND_LABEL: Record<EqBandKind, string> = { low_shelf: 'Shelf grave', peaki
 
 /** Processamento do canal selecionado: entrada, gate, EQ, compressor e envios. */
 export function Detail({ index, onClose }: { index: number; onClose: () => void }) {
+  const [tab, setTab] = useState<'proc' | 'seg' | 'plug'>('proc');
   const st = useMixer((s) => s.state)!;
   const engine = useMixer((s) => s.engine);
   const patch = useMixer((s) => s.patch);
@@ -89,7 +90,29 @@ export function Detail({ index, onClose }: { index: number; onClose: () => void 
           <X size={16} weight="bold" />
         </button>
       </div>
-      <div className="grid min-h-0 grid-cols-1 gap-3 overflow-y-auto px-4 pb-4 md:grid-cols-[200px_200px_minmax(320px,1fr)_220px] xl:grid-cols-[200px_200px_minmax(380px,1fr)_220px_240px]">
+      <div role="tablist" aria-label="Abas do canal" className="flex gap-1 px-4 pb-2">
+        {(
+          [
+            ['proc', 'Processamento'],
+            ['seg', 'Segurança'],
+            ['plug', 'Plug-ins'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={cx('h-7 rounded-full px-3 text-[12px] font-semibold transition', tab === id ? 'bg-accent/20 text-hi' : 'text-subtle hover:bg-panel-2 hover:text-text')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'seg' && <SafetyTab ch={ch} p={p} />}
+      {tab === 'plug' && <PluginsTab ch={ch} p={p} />}
+      <div hidden={tab !== 'proc'} className="grid min-h-0 grid-cols-1 gap-3 overflow-y-auto px-4 pb-4 md:grid-cols-[200px_200px_minmax(320px,1fr)_220px] xl:grid-cols-[200px_200px_minmax(380px,1fr)_220px_240px]">
         <Card title="Entrada" right={reset(resetInput, 'a entrada')}>
           <Param label="Ganho (trim)" value={ch.trim_db} min={-24} max={24} unit="dB" disabled={dis} onChange={(v) => p({ trim_db: v })} format={fmtDb} />
           <div className="flex items-center justify-between">
@@ -177,6 +200,83 @@ export function Detail({ index, onClose }: { index: number; onClose: () => void 
           })}
         </Card>
       </div>
+    </div>
+  );
+}
+
+type Patcher = (v: Partial<ChannelConfig>) => void;
+
+/** Segurança do canal: Mute Safe, Recall Safe e grupos DCA. */
+function SafetyTab({ ch, p }: { ch: ChannelConfig; p: Patcher }) {
+  const safe = ch.safe ?? 0;
+  const dca = ch.dca ?? 0;
+  const dcas = useMixer((s) => s.state)!.mixer.dcas;
+  return (
+    <div className="grid min-h-0 grid-cols-1 gap-3 overflow-y-auto px-4 pb-4 md:grid-cols-3">
+      <Card title="Mute Safe">
+        <div className="flex items-center justify-between">
+          <span className="text-[11.5px] font-semibold text-subtle">Proteger do mute</span>
+          <Switch label="Mute Safe" on={!!ch.mute_safe} onChange={(v) => p({ mute_safe: v })} />
+        </div>
+        <p className="text-[11.5px] text-muted">Com isto ligado, o mute dos grupos DCA e o botão "Mutar todos" não calam este canal. O botão M do próprio canal continua valendo.</p>
+      </Card>
+      <Card title="Recall Safe">
+        <p className="text-[11.5px] text-muted">Marque o que as cenas não podem mudar neste canal.</p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+          {SCOPE_CATEGORIES.map((c) => (
+            <label key={c.bit} className="flex items-center gap-2 text-[12px] text-subtle">
+              <input type="checkbox" className="accent-accent" checked={(safe & c.bit) !== 0} onChange={(e) => p({ safe: e.target.checked ? safe | c.bit : safe & ~c.bit })} />
+              {c.name}
+            </label>
+          ))}
+        </div>
+      </Card>
+      <Card title="Grupos DCA">
+        <p className="text-[11.5px] text-muted">O fader e o mute do grupo movem este canal sem mexer no fader dele.</p>
+        <div className="flex flex-wrap gap-1.5">
+          {Array.from({ length: DCA_COUNT }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-pressed={(dca & (1 << i)) !== 0}
+              onClick={() => p({ dca: dca ^ (1 << i) })}
+              title={dcas?.[i]?.name ?? `DCA ${i + 1}`}
+              className={cx('h-7 min-w-9 rounded-md border px-2 font-mono text-[11px]', (dca & (1 << i)) !== 0 ? 'border-accent bg-accent/25 text-hi' : 'border-line text-muted hover:text-text')}
+            >
+              {i + 1}
+            </button>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/** Cadeia de processamento do canal, na ordem do sinal, com liga/desliga de cada módulo. */
+function PluginsTab({ ch, p }: { ch: ChannelConfig; p: Patcher }) {
+  const rows: { name: string; note: string; on: boolean | null; set?: (v: boolean) => void }[] = [
+    { name: 'Entrada', note: `Ganho ${fmtDb(ch.trim_db)} dB${ch.polarity_invert ? ' · polaridade invertida' : ''}`, on: null },
+    { name: 'Passa-altas', note: `${Math.round(ch.eq.high_pass_hz)} Hz`, on: ch.eq.high_pass_enabled, set: (v) => p({ eq: { ...ch.eq, high_pass_enabled: v } }) },
+    { name: 'Gate', note: `Limiar ${fmtDb(ch.gate.threshold_db)} dB`, on: ch.gate.enabled, set: (v) => p({ gate: { ...ch.gate, enabled: v } }) },
+    { name: 'Equalizador', note: `${ch.eq.bands.filter((b) => b.enabled).length} de ${ch.eq.bands.length} bandas ligadas`, on: ch.eq.enabled, set: (v) => p({ eq: { ...ch.eq, enabled: v } }) },
+    { name: 'Compressor', note: `Razão ${ch.comp.ratio.toFixed(1)}:1 · limiar ${fmtDb(ch.comp.threshold_db)} dB`, on: ch.comp.enabled, set: (v) => p({ comp: { ...ch.comp, enabled: v } }) },
+    { name: 'Fader, mute e pan', note: 'Sempre ativos', on: null },
+  ];
+  return (
+    <div className="min-h-0 overflow-y-auto px-4 pb-4">
+      <Card title="Cadeia do canal">
+        <ol className="flex flex-col divide-y divide-line/60">
+          {rows.map((r, i) => (
+            <li key={r.name} className="flex items-center gap-3 py-2">
+              <span className="w-5 font-mono text-[11px] text-muted">{i + 1}</span>
+              <span className="w-40 text-[13px] font-semibold text-text">{r.name}</span>
+              <span className="min-w-0 flex-1 truncate text-[12px] text-muted">{r.note}</span>
+              {r.set ? <Switch label={`${r.name} ligado`} on={!!r.on} onChange={r.set} /> : <span className="text-[11px] text-muted">fixo</span>}
+            </li>
+          ))}
+        </ol>
+        <p className="text-[11.5px] text-muted">Estes são os módulos do próprio Sona, processados no motor de tempo real. Plug-ins externos (VST, CLAP) não são carregados: rodar código de terceiros no caminho do áudio ao vivo pode travar o som.</p>
+      </Card>
     </div>
   );
 }

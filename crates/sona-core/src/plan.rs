@@ -332,7 +332,14 @@ pub fn compile(cfg: &MixerConfig, layout: &Layout) -> Result<(Plan, Validation),
                 } else {
                     CompParams::BYPASS
                 },
-                fader: if ch.mute { 0.0 } else { db_to_gain(ch.fader_db) },
+                fader: {
+                    let (fader_db, mute) = cfg.effective(ch);
+                    if mute {
+                        0.0
+                    } else {
+                        db_to_gain(fader_db)
+                    }
+                },
                 pan_l,
                 pan_r,
                 send_gain,

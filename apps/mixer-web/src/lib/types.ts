@@ -28,6 +28,10 @@ export interface ChannelConfig {
   scope?: number;
   /** Recall Safe: o que nenhuma cena muda neste canal. */
   safe?: number;
+  /** Grupos DCA de que o canal participa (bit i = DCA i+1). */
+  dca?: number;
+  /** Mute Safe: o mute dos grupos e o "mutar todos" não calam o canal. */
+  mute_safe?: boolean;
 }
 
 /** Categorias de cena (bits de `scope` e `safe`). Espelho de sona_core::scope. */
@@ -64,7 +68,9 @@ export interface BusConfig {
   safe?: number;
 }
 
-export interface MixerConfig { version: number; channels: ChannelConfig[]; buses: BusConfig[] }
+export interface DcaConfig { name: string; fader_db: number; mute: boolean }
+export const DCA_COUNT = 8;
+export interface MixerConfig { version: number; channels: ChannelConfig[]; buses: BusConfig[]; dcas?: DcaConfig[] }
 export interface Port { index: number; name: string; device: string; domain: number; present: boolean; connected: boolean }
 export interface Issue { code: string; path: string; message: string }
 

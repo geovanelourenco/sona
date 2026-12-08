@@ -14,11 +14,65 @@ pub struct MixerConfig {
     pub version: u32,
     pub channels: Vec<ChannelConfig>,
     pub buses: Vec<BusConfig>,
+    /// Grupos de controle (DCA): [`DCA_COUNT`] no máximo. Faltando entradas, valem o padrão.
+    pub dcas: Vec<DcaConfig>,
 }
 
 impl Default for MixerConfig {
     fn default() -> Self {
-        MixerConfig { version: CONFIG_VERSION, channels: Vec::new(), buses: Vec::new() }
+        MixerConfig { version: CONFIG_VERSION, channels: Vec::new(), buses: Vec::new(), dcas: Vec::new() }
+    }
+}
+
+/// Quantos grupos DCA existem.
+pub const DCA_COUNT: usize = 8;
+
+/// Grupo de controle: um fader e um mute que movem vários canais juntos, sem
+/// mexer no fader de cada um. Quem participa é o campo `dca` do canal (bits).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DcaConfig {
+    pub name: String,
+    /// Deslocamento somado ao fader dos membros, em dB (0 = não mexe; no mínimo [`crate::level::OFF_DB`] silencia).
+    pub fader_db: f32,
+    pub mute: bool,
+}
+
+impl Default for DcaConfig {
+    fn default() -> Self {
+        DcaConfig { name: String::new(), fader_db: 0.0, mute: false }
+    }
+}
+
+impl MixerConfig {
+    /// Garante os [`DCA_COUNT`] grupos, com nome padrão "DCA n".
+    pub fn ensure_dcas(&mut self) {
+        self.dcas.truncate(DCA_COUNT);
+        while self.dcas.len() < DCA_COUNT {
+            let n = self.dcas.len() + 1;
+            self.dcas.push(DcaConfig { name: format!("DCA {n}"), ..DcaConfig::default() });
+        }
+    }
+
+    /// Fader e mute de um canal depois dos grupos de que ele participa.
+    /// `mute_safe` protege do mute dos grupos (o deslocamento de fader vale sempre).
+    pub fn effective(&self, ch: &ChannelConfig) -> (f32, bool) {
+        let mut fader = ch.fader_db;
+        let mut mute = ch.mute;
+        for (i, d) in self.dcas.iter().enumerate().take(DCA_COUNT) {
+            if ch.dca & (1 << i) == 0 {
+                continue;
+            }
+            if d.mute && !ch.mute_safe {
+                mute = true;
+            }
+            if d.fader_db <= crate::level::OFF_DB {
+                fader = crate::level::OFF_DB;
+            } else if fader > crate::level::OFF_DB {
+                fader = (fader + d.fader_db).clamp(crate::level::OFF_DB, 10.0);
+            }
+        }
+        (fader, mute)
     }
 }
 
@@ -93,6 +147,10 @@ pub struct ChannelConfig {
     pub scope: u16,
     /// Recall Safe, no mix atual: o que nenhuma cena muda neste canal.
     pub safe: u16,
+    /// Grupos DCA de que o canal participa (bit `i` = DCA `i + 1`).
+    pub dca: u8,
+    /// Mute Safe: o mute dos grupos e o "mutar todos" não calam este canal.
+    pub mute_safe: bool,
 }
 
 impl Default for ChannelConfig {
@@ -112,6 +170,8 @@ impl Default for ChannelConfig {
             sends: Vec::new(),
             scope: scope::DEFAULT,
             safe: 0,
+            dca: 0,
+            mute_safe: false,
         }
     }
 }
@@ -337,5 +397,63 @@ impl BusConfig {
             monitor: (kind == BusKind::Monitor).then(MonitorConfig::default),
             ..BusConfig::default()
         }
+    }
+}
+
+#[cfg(test)]
+mod dca_tests {
+    use super::*;
+
+    fn mix() -> MixerConfig {
+        let mut m = MixerConfig::default();
+        m.ensure_dcas();
+        m
+    }
+
+    #[test]
+    fn sem_grupo_nada_muda() {
+        let m = mix();
+        let ch = ChannelConfig { fader_db: -6.0, ..Default::default() };
+        assert_eq!(m.effective(&ch), (-6.0, false));
+    }
+
+    #[test]
+    fn fader_do_grupo_soma_e_mute_cala() {
+        let mut m = mix();
+        m.dcas[0].fader_db = -10.0;
+        m.dcas[1].mute = true;
+        let ch = ChannelConfig { fader_db: -6.0, dca: 0b01, ..Default::default() };
+        assert_eq!(m.effective(&ch), (-16.0, false));
+        let ch2 = ChannelConfig { fader_db: -6.0, dca: 0b10, ..Default::default() };
+        assert_eq!(m.effective(&ch2), (-6.0, true));
+    }
+
+    #[test]
+    fn mute_safe_protege_do_mute_do_grupo() {
+        let mut m = mix();
+        m.dcas[0].mute = true;
+        let ch = ChannelConfig { dca: 1, mute_safe: true, fader_db: 0.0, ..Default::default() };
+        assert!(!m.effective(&ch).1);
+    }
+
+    #[test]
+    fn grupo_no_minimo_silencia_e_canal_fechado_continua_fechado() {
+        let mut m = mix();
+        m.dcas[0].fader_db = crate::level::OFF_DB;
+        let ch = ChannelConfig { fader_db: 0.0, dca: 1, ..Default::default() };
+        assert_eq!(m.effective(&ch).0, crate::level::OFF_DB);
+        m.dcas[0].fader_db = 6.0;
+        let off = ChannelConfig { fader_db: crate::level::OFF_DB, dca: 1, ..Default::default() };
+        assert_eq!(m.effective(&off).0, crate::level::OFF_DB);
+        let loud = ChannelConfig { fader_db: 8.0, dca: 1, ..Default::default() };
+        assert_eq!(m.effective(&loud).0, 10.0);
+    }
+
+    #[test]
+    fn config_antiga_sem_grupos_le_normal() {
+        let m: MixerConfig = serde_json::from_str(r#"{"version":1,"channels":[{"name":"x"}],"buses":[]}"#).unwrap();
+        assert!(m.dcas.is_empty());
+        assert_eq!(m.channels[0].dca, 0);
+        assert!(!m.channels[0].mute_safe);
     }
 }
