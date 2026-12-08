@@ -305,7 +305,12 @@ impl Inner {
             #[cfg(feature = "hw")]
             name => {
                 let (ci, co) = self.primary_ch;
-                match hw::start_primary(name, comp, ci, co, cfg.sample_rate, cfg.block, stats.clone()) {
+                match hw::start_primary(
+                    name,
+                    comp,
+                    hw::PrimaryFormat { ch_in: ci, ch_out: co, sample_rate: cfg.sample_rate, block: cfg.block, slack: cfg.input_slack },
+                    stats.clone(),
+                ) {
                     Ok(h) => {
                         self.primary_error = None;
                         self.driver = Some(Driver::Hw(h));

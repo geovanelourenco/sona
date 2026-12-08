@@ -90,6 +90,12 @@ entrada 1 deve aparecer no "Ch 1").
 - Capacidade fixa por motor: 96 canais, 16 buses (memória toda alocada na criação).
 - Medidores: atômicos com pico desde a última leitura; leitura a 20 Hz.
 - Estatísticas: carga do bloco, pior carga, blocos atrasados, entrada sem dados.
+- Entrada do principal (ASIO e outros): fila com reserva (`input_slack`, em
+  blocos: 2 estabilidade, 1 equilibrado, 0,5 baixa latência). O motor espera a
+  reserva encher no começo; se faltar dado, usa silêncio, conta em
+  `input_starved`, aumenta a reserva em meio bloco (teto de 3 blocos) e espera
+  de novo. `input_reserve` (amostras) mostra a reserva atual. A reserva só
+  cresce até reabrir o aparelho.
 
 ## 5c. Player multitrack (ADR 0009)
 

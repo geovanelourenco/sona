@@ -169,16 +169,24 @@ impl PrimaryHandle {
     }
 }
 
+/// Formato pedido ao principal.
+pub struct PrimaryFormat {
+    pub ch_in: u16,
+    pub ch_out: u16,
+    pub sample_rate: u32,
+    pub block: usize,
+    /// Sobra inicial da fila de entrada, em blocos.
+    pub slack: f32,
+}
+
 /// Abre o principal. Em erro, devolve o motor junto com a mensagem.
 pub fn start_primary(
     name: &str,
     comp: Composite,
-    ch_in: u16,
-    ch_out: u16,
-    sample_rate: u32,
-    block: usize,
+    fmt: PrimaryFormat,
     stats: Arc<EngineStats>,
 ) -> Result<PrimaryHandle, (String, Composite)> {
+    let PrimaryFormat { ch_in, ch_out, sample_rate, block, slack } = fmt;
     let Some((d, host)) = find_device_host(name) else { return Err((format!("\"{name}\" não encontrado."), comp)) };
     if ch_out == 0 {
         return Err((format!("\"{name}\" não tem saída; o principal precisa de saída para ditar o relógio."), comp));
@@ -200,10 +208,14 @@ pub fn start_primary(
 
     // Entrada do mesmo aparelho: fila de 8 blocos, pré-carga de 1.
     let nin = if fmt_in.is_some() { ch_in as usize } else { 0 };
+    // A reserva é o que a fila guarda além do bloco em uso. Começa na sobra
+    // configurada e cresce meio bloco a cada falta de dados (até 3 blocos).
     let (mut prod, mut cons) = rtrb::RingBuffer::<f32>::new(block * nin.max(1) * 8);
+    let mut gate = super::InputGate::new(block, slack);
     for _ in 0..block * nin {
         let _ = prod.push(0.0);
     }
+    stats.input_reserve.store(gate.reserve as u32, Relaxed);
     let input = match fmt_in {
         Some(SampleFormat::F32) => Some(build_input::<f32>(&d, cfg(ch_in), prod, err.clone())),
         Some(SampleFormat::I32) => Some(build_input::<i32>(&d, cfg(ch_in), prod, err.clone())),
@@ -229,15 +241,22 @@ pub fn start_primary(
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(max_block);
-            if cons.slots() >= n * nin {
-                for i in 0..n {
-                    for c in 0..nin {
-                        ins[c][i] = cons.pop().unwrap_or(0.0);
+            let verdict = cons.slots().checked_div(nin).map_or(super::Gate::Take, |avail| gate.next(avail, n));
+            match verdict {
+                super::Gate::Take => {
+                    for i in 0..n {
+                        for c in 0..nin {
+                            ins[c][i] = cons.pop().unwrap_or(0.0);
+                        }
                     }
                 }
-            } else {
-                stats2.input_starved.fetch_add(1, Relaxed);
-                ins.iter_mut().for_each(|b| b[..n].fill(0.0));
+                super::Gate::Silence { starved } => {
+                    if starved {
+                        stats2.input_starved.fetch_add(1, Relaxed);
+                        stats2.input_reserve.store(gate.reserve as u32, Relaxed);
+                    }
+                    ins.iter_mut().for_each(|b| b[..n].fill(0.0));
+                }
             }
             {
                 let in_refs: [&[f32]; 64] = std::array::from_fn(|i| ins.get(i).map(|v| &v[..n]).unwrap_or(&[]));

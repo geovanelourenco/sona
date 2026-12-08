@@ -105,7 +105,53 @@ pub struct EngineStats {
     pub late_blocks: AtomicU64,
     /// Entrada do principal sem dados quando a saída pediu.
     pub input_starved: AtomicU64,
+    /// Reserva atual da fila de entrada, em amostras por canal.
+    pub input_reserve: AtomicU32,
     pub blocks: AtomicU64,
+}
+
+/// Decide, por bloco, se a fila de entrada tem dados ou se segue em silêncio.
+/// Espera a reserva encher no começo e depois de cada falta; cada falta
+/// aumenta a reserva em meio bloco, até `max`. Só inteiros: serve para a thread
+/// de áudio.
+pub struct InputGate {
+    pub reserve: usize,
+    max: usize,
+    step: usize,
+    hold: bool,
+    primed: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Gate {
+    Take,
+    /// Silêncio. `starved` é verdadeiro só quando faltou dado de verdade.
+    Silence {
+        starved: bool,
+    },
+}
+
+impl InputGate {
+    pub fn new(block: usize, slack: f32) -> Self {
+        InputGate { reserve: (block as f32 * slack) as usize, max: block * 3, step: (block / 2).max(1), hold: true, primed: false }
+    }
+
+    /// `avail` e `n` em quadros (amostras por canal).
+    pub fn next(&mut self, avail: usize, n: usize) -> Gate {
+        if self.hold && avail >= n + self.reserve {
+            self.hold = false;
+            self.primed = true;
+        }
+        if !self.hold && avail >= n {
+            return Gate::Take;
+        }
+        let starved = self.primed && !self.hold;
+        if starved {
+            self.reserve = (self.reserve + self.step).min(self.max);
+        }
+        self.hold = true;
+        Gate::Silence { starved }
+    }
 }
 
 impl EngineStats {
@@ -129,7 +175,41 @@ impl EngineStats {
             "load_peak": self.load_peak_permille.swap(0, Relaxed) as f32 / 1000.0,
             "late_blocks": self.late_blocks.load(Relaxed),
             "input_starved": self.input_starved.load(Relaxed),
+            "input_reserve": self.input_reserve.load(Relaxed),
             "blocks": self.blocks.load(Relaxed),
         })
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    #[test]
+    fn espera_a_reserva_no_comeco_sem_contar_falta() {
+        let mut g = InputGate::new(256, 1.0);
+        assert_eq!(g.next(256, 256), Gate::Silence { starved: false });
+        assert_eq!(g.next(512, 256), Gate::Take);
+    }
+
+    #[test]
+    fn falta_de_dado_conta_e_aumenta_a_reserva() {
+        let mut g = InputGate::new(256, 1.0);
+        assert_eq!(g.next(512, 256), Gate::Take);
+        assert_eq!(g.next(100, 256), Gate::Silence { starved: true });
+        assert_eq!(g.reserve, 256 + 128);
+        // segue esperando a reserva maior; não conta de novo enquanto espera
+        assert_eq!(g.next(300, 256), Gate::Silence { starved: false });
+        assert_eq!(g.next(256 + 384, 256), Gate::Take);
+    }
+
+    #[test]
+    fn reserva_tem_teto() {
+        let mut g = InputGate::new(256, 2.0);
+        for _ in 0..20 {
+            g.next(1000, 256);
+            g.next(0, 256);
+        }
+        assert_eq!(g.reserve, 256 * 3);
     }
 }

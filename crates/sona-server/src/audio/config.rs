@@ -41,11 +41,22 @@ pub struct AudioConfig {
     /// Limite de canais usados do principal (0 = todos que o aparelho oferecer).
     pub primary_channels: u16,
     pub secondary: Vec<Secondary>,
+    /// Sobra da fila de entrada do principal, em blocos: 2 (estabilidade),
+    /// 1 (equilibrado) ou 0,5 (baixa latência). A reserva ainda cresce sozinha
+    /// quando a entrada fica sem dados.
+    pub input_slack: f32,
 }
 
 impl Default for AudioConfig {
     fn default() -> Self {
-        AudioConfig { sample_rate: 48_000, block: 256, primary: PRIMARY_SIM.into(), primary_channels: 0, secondary: Vec::new() }
+        AudioConfig {
+            sample_rate: 48_000,
+            block: 256,
+            primary: PRIMARY_SIM.into(),
+            primary_channels: 0,
+            secondary: Vec::new(),
+            input_slack: 1.0,
+        }
     }
 }
 
@@ -59,6 +70,9 @@ impl AudioConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if !(0.5..=4.0).contains(&self.input_slack) {
+            return Err("A sobra da entrada deve ficar entre 0,5 e 4 blocos.".into());
+        }
         if ![44_100, 48_000, 96_000].contains(&self.sample_rate) {
             return Err("Taxa de amostragem aceita: 44100, 48000 ou 96000 Hz.".into());
         }

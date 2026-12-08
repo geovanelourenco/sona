@@ -61,6 +61,7 @@ export interface EngineStatus {
   load_peak: number;
   late_blocks: number;
   input_starved: number;
+  input_reserve?: number;
   blocks: number;
   clients: number;
   devices?: { role: string; name: string; label: string; connected: boolean; error: string | null; drift_ppm: number | null; latency_ms: number | null; underruns: number; overruns: number }[];

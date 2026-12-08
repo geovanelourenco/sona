@@ -10,12 +10,19 @@ interface Secondary {
   channels: number;
   label: string;
 }
+const SLACK_PROFILES = [
+  { slack: 2, label: 'Estabilidade' },
+  { slack: 1, label: 'Equilibrado' },
+  { slack: 0.5, label: 'Baixa latência' },
+];
+
 interface AudioConfig {
   sample_rate: number;
   block: number;
   primary: string;
   primary_channels: number;
   secondary: Secondary[];
+  input_slack: number;
 }
 export interface DeviceStatus {
   role: 'principal' | 'entrada' | 'saída';
@@ -230,6 +237,30 @@ export function AudioSetup() {
             </label>
           </div>
           <p className="text-[11.5px] text-muted">48 kHz é o padrão da Ui24R e do OBS. Bloco menor = menos atraso e mais CPU.</p>
+        </Card>
+        <Card title="Proteção da entrada da mesa">
+          <div role="group" aria-label="Proteção da entrada" className="flex gap-1 rounded-lg bg-black/40 p-1">
+            {SLACK_PROFILES.map((p) => (
+              <button
+                key={p.slack}
+                type="button"
+                aria-pressed={(cfg.input_slack ?? 1) === p.slack}
+                onClick={() => set({ input_slack: p.slack })}
+                className={cx('h-8 flex-1 rounded-md text-[12px] font-bold', (cfg.input_slack ?? 1) === p.slack ? 'bg-accent text-white' : 'text-subtle')}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11.5px] text-muted">
+            Som robotizado ou picotado costuma ser a entrada da mesa ficando sem dados. Mais proteção = mais atraso (
+            {(((cfg.input_slack ?? 1) * cfg.block) / cfg.sample_rate * 1000).toFixed(1)} ms extras). Se faltar dado, o Sona aumenta a reserva sozinho.
+          </p>
+          <p className="text-[11.5px] text-subtle">
+            Faltas de dados: <b className={cx((engine?.input_starved ?? 0) > 0 && 'text-warn-light')}>{engine?.input_starved ?? 0}</b> · blocos atrasados:{' '}
+            <b className={cx((engine?.late_blocks ?? 0) > 0 && 'text-warn-light')}>{engine?.late_blocks ?? 0}</b> · reserva atual:{' '}
+            <b>{(((engine?.input_reserve ?? 0) / (cfg.sample_rate || 48000)) * 1000).toFixed(1)} ms</b>
+          </p>
         </Card>
         <Card title="Aplicar">
           <p className="text-[12px] text-subtle">{dirty ? 'Há mudanças não aplicadas. O som para por cerca de 1 s ao aplicar; o mix e as cenas ficam como estão.' : 'Tudo aplicado.'}</p>
