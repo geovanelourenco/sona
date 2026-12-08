@@ -881,9 +881,15 @@ pub fn spawn_player_task(app: Shared) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         let mut was_playing = false;
+        let mut prep_seen = 0u64;
         loop {
             tick.tick().await;
             let p = app.player.clone();
+            let v = p.prep_version.load(Relaxed);
+            if v != prep_seen {
+                prep_seen = v;
+                app.player_changed();
+            }
             if p.sh.ended.swap(false, Relaxed) {
                 let app2 = app.clone();
                 let _ = tokio::task::spawn_blocking(move || {

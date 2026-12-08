@@ -5,6 +5,10 @@ export interface PlayerTrack {
   file: string;
   name: string;
   cue: boolean;
+  /** "" = automática; "fones" | "player" | "own". */
+  out: string;
+  /** Acompanha a troca de tom (null = padrão pelo tipo da faixa). */
+  transpose: boolean | null;
   gain_db: number;
   mute: boolean;
   solo: boolean;
@@ -20,18 +24,40 @@ export interface PlayerSong {
   key: string;
   seconds: number;
   tracks: PlayerTrack[];
+  sections: { name: string; at: number }[];
+  /** Tom da música em semitons (-6 a +6). */
+  key_shift: number;
 }
 
 export interface PlayerState {
   songs: PlayerSong[];
   mode: 'simple' | 'split';
   master_db: number;
+  master_mute: boolean;
   stop_at_end: boolean;
   current: string | null;
   playing: boolean;
   position: number;
   underruns: number;
   errors: string[];
+  /** Preparo do tom em segundo plano. */
+  prep: { song: string; shift: number; working: boolean; percent: number; error: string | null };
+}
+
+/** Faixa que acompanha o tom: click e guia nunca; bateria e percussão começam desligadas. */
+export function transposes(t: PlayerTrack): boolean {
+  if (t.cue || t.out === 'fones') return false;
+  return t.transpose ?? !/bateria|percuss|drum/i.test(t.name);
+}
+
+const NOTES = ['Dó', 'Dó#', 'Ré', 'Ré#', 'Mi', 'Fá', 'Fá#', 'Sol', 'Sol#', 'Lá', 'Lá#', 'Si'];
+/** Tom escrito ("Sol", "Ré#m") deslocado em semitons. Devolve o texto original se não entender. */
+export function shiftKey(key: string, semitones: number): string {
+  const m = key.trim().match(/^(Dó|Ré|Mi|Fá|Sol|Lá|Si)(#|b)?(m)?$/i);
+  if (!m || semitones === 0) return key;
+  const base = ['Dó', 'Ré', 'Mi', 'Fá', 'Sol', 'Lá', 'Si'].findIndex((n) => n.toLowerCase() === m[1].toLowerCase());
+  const idx = NOTES.indexOf(['Dó', 'Ré', 'Mi', 'Fá', 'Sol', 'Lá', 'Si'][base]) + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  return NOTES[(((idx + semitones) % 12) + 12) % 12] + (m[3] ?? '');
 }
 
 export interface PlayerTick {

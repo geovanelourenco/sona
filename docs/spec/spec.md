@@ -128,6 +128,23 @@ entrada 1 deve aparecer no "Ch 1").
   Faixa de fone vai só para o canal "Click + guia", que não envia para
   transmissão, gravação nem PA.
 - Falta de dados do disco depois de pronto conta em `underruns`.
+- Saída por faixa (`out`): "" automática (click e guia → fones; as demais →
+  saída padrão), `fones`, `player` (soma estéreo) ou `own` (canal próprio
+  "MT …"). A saída padrão é o modo `simple` (soma) ou `split` (canal próprio).
+  Destinos que são canais já existentes da mesa não existem: o motor não soma
+  uma faixa dentro de um canal que tem entrada própria.
+- Mute geral (`master_mute`): silencia todas as faixas; atalho M.
+- Partes (`sections`): nome e tempo; até 64 por música, em ordem de tempo.
+  Atalhos: Espaço toca/pausa, ← volta ao começo da parte (ou à anterior se
+  estiver nos 2 s iniciais), → próxima parte, ↑ ↓ músicas, M mute geral, `[` `]`
+  tom. Não valem com o foco em campo de texto, lista ou seleção.
+- Tom (`key_shift`, −6 a +6 semitons): renderizado antes de tocar, nunca no
+  tempo real. Cada faixa que acompanha o tom (`transpose`; padrão: todas
+  menos click, guia, contagem, bateria e percussão) é processada uma vez com
+  o Signalsmith Stretch (MIT) e guardada em `<música>/.tom/`. Enquanto
+  prepara, o Play fica bloqueado e a tela mostra o progresso (`prep`). Trocar o
+  tom, a marca T ou a saída da música atual recarrega. Voltar a 0 usa os
+  originais. Mesma duração e mesma taxa do original.
 
 ## 5d. Escuta no Sona Bridge
 

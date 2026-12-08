@@ -14,7 +14,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { fmtDb, fmtTime, isAudioFile, playerApi, type PlayerSong, type PlayerState, type PlayerTrack } from '../lib/player';
+import { fmtDb, fmtTime, isAudioFile, playerApi, shiftKey, transposes, type PlayerSong, type PlayerState, type PlayerTrack } from '../lib/player';
 import { useMixer } from '../lib/store';
 import { Btn, Card, Switch, Toggle, cx } from './kit';
 
@@ -108,6 +108,7 @@ export function Player() {
   };
 
   const song = player.songs.find((s) => s.id === player.current) ?? null;
+  usePlayerShortcuts(player, song, run);
 
   return (
     <div className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-4 overflow-auto p-4">
@@ -119,6 +120,7 @@ export function Player() {
         {song ? (
           <>
             <Transport player={player} song={song} run={run} onAdd={(files) => sendFiles(song.id, files, song.name)} />
+            <Sections song={song} run={run} />
             <Tracks player={player} song={song} run={run} />
           </>
         ) : (
@@ -323,8 +325,138 @@ function Transport({ player, song, run, onAdd }: { player: PlayerState; song: Pl
         <span>Clique na barra para pular</span>
         <span>{fmtTime(dur)}</span>
       </div>
+      <KeyAndMute player={player} song={song} run={run} />
     </Card>
   );
+}
+
+/** Tom da música (−/+), preparo em andamento e mute geral do player. */
+function KeyAndMute({ player, song, run }: { player: PlayerState; song: PlayerSong; run: (p: Promise<unknown>) => void }) {
+  const shift = song.key_shift;
+  const prep = player.prep.song === song.id && player.prep.shift === shift ? player.prep : null;
+  const working = !!prep?.working;
+  const set = (v: number) => run(playerApi.update(song.id, { key_shift: Math.max(-6, Math.min(6, v)) }));
+  const label = shift === 0 ? 'Original' : `${shift > 0 ? '+' : '−'}${Math.abs(shift)} ${Math.abs(shift) === 1 ? 'semitom' : 'semitons'}`;
+  const newKey = song.key ? shiftKey(song.key, shift) : '';
+  const stepBtn = 'grid h-9 w-9 place-items-center rounded-lg border border-line bg-panel-2 text-[16px] font-bold text-text hover:border-line-hi disabled:opacity-40';
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line/70 pt-3">
+      <span role="group" aria-label="Tom da música" className="flex items-center gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Tom</span>
+        <button type="button" aria-label="Descer meio tom" title="Descer um semitom ( [ )" className={stepBtn} disabled={shift <= -6} onClick={() => set(shift - 1)}>−</button>
+        <span className="min-w-28 text-center">
+          <span className={cx('block text-[13px] font-bold', shift === 0 ? 'text-subtle' : 'text-accent-text')}>{label}</span>
+          {song.key && shift !== 0 && <span className="block text-[11px] text-muted">{song.key} → {newKey}</span>}
+        </span>
+        <button type="button" aria-label="Subir meio tom" title="Subir um semitom ( ] )" className={stepBtn} disabled={shift >= 6} onClick={() => set(shift + 1)}>+</button>
+      </span>
+      <button
+        type="button"
+        aria-pressed={player.master_mute}
+        title="Mute geral do player (M)"
+        onClick={() => run(playerApi.action('settings', { master_mute: !player.master_mute }))}
+        className={cx('h-9 rounded-lg border px-3 text-[12.5px] font-bold', player.master_mute ? 'border-warn bg-warn text-deep' : 'border-line bg-panel-2 text-subtle hover:text-text')}
+      >
+        M · Mute geral
+      </button>
+      {working && (
+        <span role="status" className="flex min-w-48 flex-1 items-center gap-2 text-[12px] text-accent-text">
+          Preparando o tom… {Math.round((prep?.percent ?? 0) * 100)}%
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-deep"><span className="block h-full bg-accent transition-[width]" style={{ width: `${Math.round((prep?.percent ?? 0) * 100)}%` }} /></span>
+        </span>
+      )}
+      {!working && shift !== 0 && prep?.error && <span role="alert" className="text-[12px] text-warn-light">Não foi possível preparar o tom: {prep.error}</span>}
+      {!working && shift !== 0 && !prep?.error && (
+        <span className="flex items-center gap-2 text-[12px] text-muted">
+          Pronto. Click, guia e faixas desmarcadas em T ficam no tom original.
+          <button type="button" onClick={() => set(0)} className="font-semibold text-accent-text underline-offset-2 hover:underline">Voltar ao original</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Partes da música: marcar, renomear e pular. */
+function Sections({ song, run }: { song: PlayerSong; run: (p: Promise<unknown>) => void }) {
+  const tick = useMixer((s) => s.playerTick);
+  const pos = tick?.position ?? 0;
+  const save = (list: { name: string; at: number }[]) => run(playerApi.update(song.id, { sections: list }));
+  const add = () => {
+    const name = prompt('Nome da parte (ex.: Refrão)', '');
+    if (name?.trim()) save([...song.sections, { name: name.trim(), at: Math.round(pos * 10) / 10 }]);
+  };
+  const current = [...song.sections].reverse().find((x) => x.at <= pos + 0.05);
+  return (
+    <Card title="Partes" right={<Btn variant="ghost" onClick={add}><Plus size={14} weight="bold" /> Marcar aqui</Btn>}>
+      {song.sections.length === 0 ? (
+        <p className="text-[12px] text-muted">Sem partes. Toque até o ponto e use “Marcar aqui” (Intro, Verso, Refrão…). Com partes: ← volta ao começo da parte, → vai para a próxima.</p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5">
+          {song.sections.map((x, i) => (
+            <li key={`${x.at}-${i}`} className={cx('flex items-center rounded-lg border text-[12px]', current === x ? 'border-accent bg-accent/15' : 'border-line bg-panel-2')}>
+              <button type="button" title={`Ir para ${x.name}`} onClick={() => run(playerApi.action('seek', { seconds: x.at }))} className="flex items-center gap-2 px-2.5 py-1.5 font-semibold text-text">
+                {x.name}
+                <span className="font-mono text-[11px] text-muted">{fmtTime(x.at)}</span>
+              </button>
+              <button type="button" aria-label={`Renomear ${x.name}`} onClick={() => { const n = prompt('Nome da parte', x.name); if (n?.trim()) save(song.sections.map((y, k) => (k === i ? { ...y, name: n.trim() } : y))); }} className="px-1.5 text-muted hover:text-text"><PencilSimple size={12} weight="bold" /></button>
+              <button type="button" aria-label={`Apagar ${x.name}`} onClick={() => save(song.sections.filter((_, k) => k !== i))} className="pr-2 pl-0.5 text-muted hover:text-text"><X size={12} weight="bold" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** Atalhos do player: Espaço toca/pausa, ← → partes, ↑ ↓ músicas, M mute geral, [ ] tom. Nunca dentro de campos. */
+function usePlayerShortcuts(player: PlayerState | null, song: PlayerSong | null, run: (p: Promise<unknown>) => void) {
+  const ref = useRef({ player, song, run });
+  ref.current = { player, song, run };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey || e.altKey || t?.closest('input, textarea, select, [contenteditable="true"], [role="listbox"]')) return;
+      const { player: p, song: sg, run: r } = ref.current;
+      if (!p || !sg) return;
+      const pos = useMixer.getState().playerTick?.position ?? p.position;
+      const playing = useMixer.getState().playerTick?.playing ?? p.playing;
+      const act = (fn: () => void) => {
+        e.preventDefault();
+        fn();
+      };
+      switch (e.key) {
+        case ' ':
+          if (t?.closest('button')) return;
+          return act(() => r(playerApi.action(playing ? 'pause' : 'play')));
+        case 'ArrowLeft':
+        case 'ArrowRight': {
+          if (!sg.sections.length) return;
+          const idx = sg.sections.map((x) => x.at).filter((a) => a <= pos + 0.05).length - 1;
+          if (e.key === 'ArrowRight') {
+            const next = sg.sections[idx + 1];
+            return next && act(() => r(playerApi.action('seek', { seconds: next.at })));
+          }
+          // Voltar à parte: mais de 2 s depois do começo, volta ao começo dela; senão, à anterior.
+          const cur = sg.sections[Math.max(idx, 0)];
+          const target = idx >= 0 && pos - cur.at > 2 ? cur : sg.sections[Math.max(idx - 1, 0)];
+          return act(() => r(playerApi.action('seek', { seconds: idx < 0 ? 0 : target.at })));
+        }
+        case 'ArrowUp':
+          return act(() => r(playerApi.action('prev')));
+        case 'ArrowDown':
+          return act(() => r(playerApi.action('next')));
+        case 'm':
+        case 'M':
+          return act(() => r(playerApi.action('settings', { master_mute: !p.master_mute })));
+        case '[':
+          return act(() => r(playerApi.update(sg.id, { key_shift: Math.max(-6, sg.key_shift - 1) })));
+        case ']':
+          return act(() => r(playerApi.update(sg.id, { key_shift: Math.min(6, sg.key_shift + 1) })));
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
 }
 
 /** Fader horizontal que manda o valor só ao soltar (e mostra enquanto arrasta). */
@@ -383,8 +515,8 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
       title="Faixas"
       right={
         <span className="flex items-center gap-2">
-          <span className="text-[12px] text-subtle">Saída</span>
-          <span role="group" aria-label="Modo de saída" className="flex rounded-[10px] border border-line bg-deep p-0.5">
+          <span className="text-[12px] text-subtle">Saída padrão</span>
+          <span role="group" aria-label="Saída padrão" className="flex rounded-[10px] border border-line bg-deep p-0.5">
             <button type="button" aria-pressed={!split} className={seg(!split)} onClick={() => run(playerApi.action('settings', { mode: 'simple' }))}>Canal único</button>
             <button type="button" aria-pressed={split} className={seg(split)} onClick={() => run(playerApi.action('settings', { mode: 'split' }))}>Faixa por canal</button>
           </span>
@@ -397,7 +529,7 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
         ) : (
           <>As faixas são somadas aqui e entram na mesa do Sona como <b className="text-text">um canal estéreo, “Player”</b>.</>
         )}{' '}
-        Faixas com <Headphones size={13} weight="bold" className="inline text-cyan" /> ligado (click, guia) não entram na soma nem na transmissão: vão para “Click + guia”, que só toca nos fones.
+        Automático: click, guia e contagem vão para os fones (“Click + guia”, que nunca toca na transmissão); as demais faixas vão para a saída padrão. Trocar a saída de uma faixa vale só para ela.
       </p>
       {song.tracks.length === 0 ? (
         <p className="py-4 text-center text-[13px] text-muted">Sem faixas. Use “+ Faixas” acima.</p>
@@ -409,8 +541,9 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
                 <th className="py-2 pr-2 font-bold">Faixa</th>
                 <th className="py-2 pr-2 font-bold">Sinal</th>
                 <th className="py-2 pr-2 font-bold">Volume</th>
-                <th className="py-2 pr-2 font-bold">M · S · Fone</th>
-                <th className="py-2 pr-2 font-bold">Vai para</th>
+                <th className="py-2 pr-2 font-bold">M · S</th>
+                <th className="py-2 pr-2 font-bold" title="Acompanha a troca de tom">T</th>
+                <th className="py-2 pr-2 font-bold">Saída</th>
                 <th className="py-2" />
               </tr>
             </thead>
@@ -431,15 +564,22 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
                     <span className="flex gap-1">
                       <Toggle tone="warn" on={t.mute} aria-label={`Silenciar ${t.name}`} onClick={() => set(t, { mute: !t.mute })} className="w-8">M</Toggle>
                       <Toggle tone="cyan" on={t.solo} aria-label={`Solo de ${t.name}`} onClick={() => set(t, { solo: !t.solo })} className="w-8">S</Toggle>
-                      <Toggle tone="accent" on={t.cue} aria-label={`${t.name} só no fone`} title="Só no fone (click, guia)" onClick={() => set(t, { cue: !t.cue })} className="grid w-8 place-items-center">
-                        <Headphones size={13} weight="bold" />
-                      </Toggle>
                     </span>
                   </td>
                   <td className="py-1.5 pr-2">
-                    <span className={cx('inline-block max-w-[180px] truncate rounded-lg px-2 py-1 text-[12px] font-semibold', t.cue ? 'bg-cyan/10 text-cyan' : 'bg-accent/15 text-accent-text')}>
-                      {t.cue ? 'Fones · só monitor' : split ? `Canal “MT ${t.name}”` : 'Player (soma)'}
-                    </span>
+                    <button
+                      type="button"
+                      aria-pressed={transposes(t)}
+                      disabled={t.cue || t.out === 'fones'}
+                      title={t.cue || t.out === 'fones' ? `${t.name}: nunca é transposta` : `${transposes(t) ? 'Transpõe' : 'Não transpõe'} ${t.name} com o tom`}
+                      onClick={() => set(t, { transpose: !transposes(t) })}
+                      className={cx('h-7 w-7 rounded-md text-[13px] font-extrabold', t.cue || t.out === 'fones' ? 'cursor-not-allowed text-line-hi' : transposes(t) ? 'bg-[#a78bfa] text-deep' : 'border border-line bg-panel-2 text-muted hover:text-text')}
+                    >
+                      T
+                    </button>
+                  </td>
+                  <td className="py-1.5 pr-2">
+                    <OutputPicker track={t} mode={player.mode} onPick={(out) => set(t, { out })} />
                   </td>
                   <td className="py-1.5">
                     <button type="button" aria-label={`Tirar a faixa ${t.name}`} onClick={() => confirm(`Tirar “${t.name}” desta música?`) && run(playerApi.removeTrack(song.id, t.file))} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-text">
@@ -453,6 +593,72 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
         </div>
       )}
     </Card>
+  );
+}
+
+const OUT_OPTIONS: { id: string; group: string; label: string }[] = [
+  { id: '', group: '', label: 'Automático (por tipo da faixa)' },
+  { id: 'fones', group: 'Fones', label: 'Click + guia (fones)' },
+  { id: 'player', group: 'Player', label: 'Player (soma estéreo)' },
+  { id: 'own', group: 'Player', label: 'Canal próprio para esta faixa' },
+];
+
+/** Saída da faixa: lista pesquisável. Em automático mostra para onde a faixa vai de fato. */
+function OutputPicker({ track, mode, onPick }: { track: PlayerTrack; mode: 'simple' | 'split'; onPick: (out: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const scrolled = () => setOpen(false);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('scroll', scrolled, true);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('scroll', scrolled, true);
+    };
+  }, [open]);
+  const effective = track.out || (track.cue ? 'fones' : mode === 'split' ? 'own' : 'player');
+  const label = OUT_OPTIONS.find((o) => o.id === effective)?.label ?? effective;
+  const list = OUT_OPTIONS.filter((o) => !q.trim() || o.label.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Saída de ${track.name}: ${label}`}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          // Posição fixa: a tabela rola e cortaria a lista. Abre para cima se faltar espaço embaixo.
+          setPos({ top: r.bottom + 288 > window.innerHeight ? Math.max(8, r.top - 292) : r.bottom + 4, left: Math.max(8, Math.min(r.right - 256, window.innerWidth - 264)) });
+          setQ('');
+          setOpen(!open);
+        }}
+        className={cx('flex h-8 w-44 items-center gap-1.5 rounded-lg border px-2.5 text-left text-[12px] font-semibold', effective === 'fones' ? 'border-cyan/30 bg-cyan/10 text-cyan' : 'border-line bg-panel-2 text-text hover:border-line-hi')}
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {!track.out && <span className="rounded bg-deep px-1 text-[9px] font-bold uppercase text-muted">auto</span>}
+      </button>
+      {open && pos && (
+        <div role="listbox" aria-label="Saídas" style={{ position: 'fixed', top: pos.top, left: pos.left }} className="z-50 w-64 overflow-hidden rounded-[12px] border border-line bg-panel shadow-[var(--shadow-modal)]">
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar saída" aria-label="Buscar saída" className="h-9 w-full border-0 border-b border-line bg-transparent px-3 text-[12.5px] text-text outline-none" />
+          <div className="max-h-56 overflow-auto p-1">
+            {list.length === 0 && <p className="px-2 py-2 text-[12px] text-muted">Nenhuma saída com esse nome.</p>}
+            {list.map((o, i) => (
+              <div key={o.id}>
+                {o.group && list[i - 1]?.group !== o.group && <div className="px-2 pb-0.5 pt-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">{o.group}</div>}
+                <button type="button" role="option" aria-selected={track.out === o.id} onClick={() => { onPick(o.id); setOpen(false); }} className={cx('block h-8 w-full rounded-md px-2.5 text-left text-[12.5px]', track.out === o.id ? 'bg-accent/20 font-bold text-hi' : 'font-semibold text-text hover:bg-panel-2')}>
+                  {o.label}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

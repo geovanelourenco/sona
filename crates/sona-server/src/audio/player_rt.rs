@@ -6,10 +6,17 @@
 //! `PLAYER_TRACKS` faixas, mesmo as que não existem na música).
 
 use super::{PLAYER_CUE, PLAYER_SUM, PLAYER_TRACKS, PLAYER_TRACK_BASE};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
 use std::sync::Arc;
 
 pub const STRIDE: usize = 2 * PLAYER_TRACKS;
+
+/// Soma estéreo "Player".
+pub const DEST_SUM: u8 = 0;
+/// Canal "Click + guia" (só fones).
+pub const DEST_CUE: u8 = 1;
+/// Canal próprio da faixa.
+pub const DEST_OWN: u8 = 2;
 
 /// Estado compartilhado entre controle, disco e tempo real.
 pub struct PlayerShared {
@@ -30,10 +37,8 @@ pub struct PlayerShared {
     pub ready: AtomicBool,
     /// Ganho linear efetivo por faixa (já com mute, solo e volume geral).
     pub gain: [AtomicU32; PLAYER_TRACKS],
-    /// Faixa vai para o fone (click, guia) e nunca para a soma.
-    pub cue: [AtomicBool; PLAYER_TRACKS],
-    /// Cada faixa sai no próprio canal da mesa (senão, soma estéreo).
-    pub split: AtomicBool,
+    /// Destino de cada faixa: `DEST_SUM`, `DEST_CUE` (fone) ou `DEST_OWN` (canal próprio).
+    pub dest: [AtomicU8; PLAYER_TRACKS],
     /// Pico por faixa (bits de f32) desde a última leitura.
     pub peak: [AtomicU32; PLAYER_TRACKS],
     /// Blocos em que o disco não entregou a tempo.
@@ -52,8 +57,7 @@ impl Default for PlayerShared {
             ended: AtomicBool::new(false),
             ready: AtomicBool::new(false),
             gain: std::array::from_fn(|_| AtomicU32::new(0)),
-            cue: std::array::from_fn(|_| AtomicBool::new(false)),
-            split: AtomicBool::new(false),
+            dest: std::array::from_fn(|_| AtomicU8::new(DEST_SUM)),
             peak: std::array::from_fn(|_| AtomicU32::new(0)),
             underruns: AtomicU64::new(0),
         }
@@ -125,7 +129,6 @@ impl PlayerRt {
         let Ok(chunk) = self.cons.read_chunk(m * STRIDE) else { return };
         let (a, b) = chunk.as_slices();
         let at = |i: usize| if i < a.len() { a[i] } else { b[i - a.len()] };
-        let split = sh.split.load(Relaxed);
         let inv = 1.0 / m as f32;
         for k in 0..PLAYER_TRACKS {
             let target = f32::from_bits(sh.gain[k].load(Relaxed));
@@ -134,13 +137,10 @@ impl PlayerRt {
             if start == 0.0 && target == 0.0 {
                 continue;
             }
-            let cue = sh.cue[k].load(Relaxed);
-            let (dl, dr) = if cue {
-                (PLAYER_CUE, PLAYER_CUE + 1)
-            } else if split {
-                (PLAYER_TRACK_BASE + 2 * k, PLAYER_TRACK_BASE + 2 * k + 1)
-            } else {
-                (PLAYER_SUM, PLAYER_SUM + 1)
+            let (dl, dr) = match sh.dest[k].load(Relaxed) {
+                DEST_CUE => (PLAYER_CUE, PLAYER_CUE + 1),
+                DEST_OWN => (PLAYER_TRACK_BASE + 2 * k, PLAYER_TRACK_BASE + 2 * k + 1),
+                _ => (PLAYER_SUM, PLAYER_SUM + 1),
             };
             let step = (target - start) * inv;
             let mut peak = 0.0f32;
@@ -183,7 +183,7 @@ mod tests {
         let (mut prod, cons) = rtrb::RingBuffer::new(STRIDE * 64);
         let mut rt = PlayerRt::new(cons, sh.clone());
         let mut ins = vec![vec![0.0f32; 16]; PORTS];
-        sh.cue[0].store(true, Relaxed);
+        sh.dest[0].store(DEST_CUE, Relaxed);
         for k in 0..3 {
             sh.set_gain(k, 1.0);
         }
@@ -199,7 +199,8 @@ mod tests {
         assert!((ins[PLAYER_SUM + 1][3] - 0.7).abs() < 1e-6);
         assert_eq!(sh.position.load(Relaxed), 8);
         // Faixa por canal: cada uma na sua porta, soma vazia.
-        sh.split.store(true, Relaxed);
+        sh.dest[1].store(DEST_OWN, Relaxed);
+        sh.dest[2].store(DEST_OWN, Relaxed);
         for _ in 0..4 {
             frame(&mut prod, &[(1, 0.2, 0.3), (2, 0.4, 0.4)]);
         }
