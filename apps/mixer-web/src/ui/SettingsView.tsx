@@ -3,7 +3,18 @@ import { AudioSetup } from './AudioSetup';
 import { ShowBackups } from './ShowBackups';
 import { DeskSettings, InterfaceSettings, LibrarySettings, PlayerSettings, ShortcutsSettings } from './SettingsSections';
 import { AccessSettings, VersionInfo } from './Settings';
-import { cx } from './kit';
+import { Btn, Card, cx } from './kit';
+
+/** Apaga os caches do navegador desta página (Cache Storage e service workers) e recarrega. */
+async function clearCache() {
+  try {
+    if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+    if (navigator.serviceWorker) await Promise.all((await navigator.serviceWorker.getRegistrations()).map((r) => r.unregister()));
+  } catch {
+    /* segue para o recarregamento */
+  }
+  location.reload();
+}
 
 type Section = 'audio' | 'mesa' | 'biblioteca' | 'player' | 'show' | 'atalhos' | 'interface' | 'acesso' | 'sobre';
 const NAV: [Section, string][] = [
@@ -55,6 +66,11 @@ export function SettingsView({ onAccessChanged }: { onAccessChanged: () => void 
           <div className="p-6">
             <h2 className="mb-4 text-[16px] font-bold text-hi">Sobre</h2>
             <VersionInfo />
+            <Card title="Cache da janela">
+              <p className="text-[12px] text-subtle">Se a tela parecer de uma versão antiga depois de atualizar, limpe o cache e recarregue. Não apaga mixer, cenas nem músicas: esses dados ficam no servidor.</p>
+              <Btn onClick={() => void clearCache()}>Limpar cache e recarregar</Btn>
+              <p className="text-[11.5px] text-muted">No app, o item “Limpar cache da janela” da bandeja faz uma limpeza mais completa (também esquece preferências de tela deste navegador).</p>
+            </Card>
           </div>
         )}
       </div>

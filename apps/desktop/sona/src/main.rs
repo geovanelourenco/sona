@@ -116,11 +116,12 @@ fn main() {
             let autostart = app.autolaunch().is_enabled().unwrap_or(false);
             let open = MenuItem::with_id(app, "abrir", "Abrir o console", true, None::<&str>)?;
             let browser = MenuItem::with_id(app, "navegador", "Abrir no navegador", true, None::<&str>)?;
+            let clear = MenuItem::with_id(app, "limpar", "Limpar cache da janela", true, None::<&str>)?;
             let auto = CheckMenuItem::with_id(app, "auto", "Iniciar com o Windows", true, autostart, None::<&str>)?;
             let exit = MenuItem::with_id(app, "sair", "Sair (para o áudio)", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&open, &browser, &PredefinedMenuItem::separator(app)?, &auto, &PredefinedMenuItem::separator(app)?, &exit],
+                &[&open, &browser, &clear, &PredefinedMenuItem::separator(app)?, &auto, &PredefinedMenuItem::separator(app)?, &exit],
             )?;
             let auto2 = auto.clone();
             TrayIconBuilder::with_id("sona")
@@ -133,6 +134,13 @@ fn main() {
                     "navegador" => {
                         if let Some(u) = app.state::<Server>().url.lock().unwrap().clone() {
                             open_browser(&u);
+                        }
+                    }
+                    "limpar" => {
+                        // Apaga cache, cookies e armazenamento do WebView2 e recarrega a tela.
+                        if let Some(w) = app.get_webview_window("console") {
+                            let _ = w.clear_all_browsing_data();
+                            let _ = w.eval("location.reload()");
                         }
                     }
                     "auto" => {
