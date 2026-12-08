@@ -13,7 +13,7 @@ instalação de driver. Os dois casos reais do produto não precisam disso.
 ## Decisão
 
 - **Receber no OBS:** plugin "Sona" (`apps/obs-plugin`, DLL), instalado pelo
-  instalador do Sona Bridge em `C:\ProgramData\obs-studio\plugins\sona-obs`.
+  instalador do Sona Bridge em `C:\ProgramData\obs-studio\plugins\sona-obs\sona-obs.dll` (estrutura do OBS 33; a antiga `bin\64bit` é "Legacy" e deixa de carregar no OBS 34).
   No OBS: fonte de áudio **"Sona (transmissão)"**. O bridge, com o destino de
   recepção **"OBS neste computador"**, serve o áudio em `127.0.0.1:7360`
   (cabeçalho + f32 intercalado, `apps/obs-plugin/src/feed.rs`) no relógio do

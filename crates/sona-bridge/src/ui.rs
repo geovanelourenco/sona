@@ -64,7 +64,9 @@ fn obs_plugin_installed() -> Option<bool> {
         return None;
     }
     let base = std::env::var_os("PROGRAMDATA")?;
-    Some(std::path::Path::new(&base).join("obs-studio/plugins/sona-obs/bin/64bit/sona-obs.dll").exists())
+    let dir = std::path::Path::new(&base).join("obs-studio/plugins/sona-obs");
+    // Pasta nova do OBS 33 e a antiga (bin/64bit, "Legacy" até o OBS 34).
+    Some(dir.join("sona-obs.dll").exists() || dir.join("bin/64bit/sona-obs.dll").exists())
 }
 
 async fn config_get(State(b): S) -> Response {
