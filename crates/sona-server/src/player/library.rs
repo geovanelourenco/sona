@@ -119,6 +119,8 @@ pub struct Imported {
     pub tracks: usize,
     /// (arquivo, motivo)
     pub failed: Vec<(String, String)>,
+    /// Partes lidas dos marcadores do arquivo.
+    pub sections: usize,
 }
 
 /// Importa a pasta como música: copia as faixas para a biblioteca e confere cada uma.
@@ -164,6 +166,13 @@ pub fn import_folder(player: &Player, roots: &[String], path: &str) -> Result<Im
             "Nenhuma faixa pôde ser importada: {}",
             out.failed.first().map(|f| f.1.as_str()).unwrap_or("erro desconhecido")
         ));
+    }
+    // Partes gravadas dentro do arquivo (marcadores do WAV): a primeira faixa que tiver.
+    let marks = audio_files(&dir).iter().map(|f| super::markers::read_wav_markers(f)).find(|m| !m.is_empty()).unwrap_or_default();
+    if !marks.is_empty() {
+        let sections: Vec<serde_json::Value> = marks.iter().map(|(at, name)| serde_json::json!({ "name": name, "at": at })).collect();
+        let _ = player.update_song(&id, &serde_json::json!({ "sections": sections }));
+        out.sections = marks.len();
     }
     player.set_source(&id, &source);
     Ok(out)
@@ -244,6 +253,25 @@ mod tests {
         assert!(s.tracks[0].cue, "click reconhecido pelo nome");
         assert!(import_folder(&player, &roots, song.to_str().unwrap()).is_err(), "mesma pasta duas vezes");
         assert!(import_folder(&player, &roots, base.to_str().unwrap()).is_err(), "fora das pastas");
+        player.shutdown();
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn importa_as_partes_gravadas_no_arquivo() {
+        let base = tmp("partes");
+        let root = base.join("Cultos");
+        let song = root.join("Graça");
+        std::fs::create_dir_all(&song).unwrap();
+        crate::player::markers::tests::wav_with_markers(&song.join("01 Click.wav"), &[(0, "Intro"), (24_000, "Refrão")]);
+        write_wav(&song.join("02 Baixo.wav"), 48_000, 2, 1.0, 100.0);
+        let player = Player::new(base.join("dados"), 48_000);
+        let roots = vec![root.to_string_lossy().into_owned()];
+        let r = import_folder(&player, &roots, song.to_str().unwrap()).unwrap();
+        assert_eq!(r.sections, 2);
+        let s = player.lib.lock().unwrap().songs[0].clone();
+        assert_eq!(s.sections.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Intro", "Refrão"]);
+        assert!((s.sections[1].at - 0.5).abs() < 1e-9);
         player.shutdown();
         let _ = std::fs::remove_dir_all(base);
     }

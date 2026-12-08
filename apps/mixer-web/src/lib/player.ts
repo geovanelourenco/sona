@@ -38,6 +38,8 @@ export interface PlayerState {
   master_mute: boolean;
   /** Pastas do computador onde a biblioteca navega. */
   roots?: string[];
+  cue_words?: string[];
+  no_pitch_words?: string[];
   stop_at_end: boolean;
   current: string | null;
   playing: boolean;
@@ -49,9 +51,10 @@ export interface PlayerState {
 }
 
 /** Faixa que acompanha o tom: click e guia nunca; bateria e percussão começam desligadas. */
-export function transposes(t: PlayerTrack): boolean {
+export function transposes(t: PlayerTrack, noPitchWords: string[] = ['bateria', 'percuss', 'drum']): boolean {
   if (t.cue || t.out === 'fones') return false;
-  return t.transpose ?? !/bateria|percuss|drum/i.test(t.name);
+  const n = t.name.toLowerCase();
+  return t.transpose ?? !noPitchWords.some((w) => n.includes(w));
 }
 
 const NOTES = ['Dó', 'Dó#', 'Ré', 'Ré#', 'Mi', 'Fá', 'Fá#', 'Sol', 'Sol#', 'Lá', 'Lá#', 'Si'];

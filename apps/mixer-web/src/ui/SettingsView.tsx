@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import { AudioSetup } from './AudioSetup';
 import { ShowBackups } from './ShowBackups';
+import { DeskSettings, InterfaceSettings, LibrarySettings, PlayerSettings, ShortcutsSettings } from './SettingsSections';
 import { AccessSettings, VersionInfo } from './Settings';
 import { cx } from './kit';
 
-type Section = 'audio' | 'show' | 'acesso' | 'sobre';
+type Section = 'audio' | 'mesa' | 'biblioteca' | 'player' | 'show' | 'atalhos' | 'interface' | 'acesso' | 'sobre';
 const NAV: [Section, string][] = [
   ['audio', 'Áudio'],
+  ['mesa', 'Mesa (Ui24R)'],
+  ['biblioteca', 'Biblioteca e nuvem'],
+  ['player', 'Player'],
   ['show', 'Show'],
+  ['atalhos', 'Atalhos'],
+  ['interface', 'Interface'],
   ['acesso', 'Acesso'],
   ['sobre', 'Sobre'],
 ];
@@ -33,7 +39,12 @@ export function SettingsView({ onAccessChanged }: { onAccessChanged: () => void 
       </nav>
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {sec === 'audio' && <AudioSetup />}
+        {sec === 'mesa' && <DeskSettings onOpenAudio={() => setSec('audio')} />}
+        {sec === 'biblioteca' && <LibrarySettings />}
+        {sec === 'player' && <PlayerSettings />}
         {sec === 'show' && <ShowBackups />}
+        {sec === 'atalhos' && <ShortcutsSettings />}
+        {sec === 'interface' && <InterfaceSettings />}
         {sec === 'acesso' && (
           <div className="p-6">
             <h2 className="mb-4 text-[16px] font-bold text-hi">Acesso</h2>

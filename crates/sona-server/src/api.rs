@@ -870,7 +870,7 @@ async fn player_import(
     match res {
         Ok(Ok(r)) => {
             app.player_changed();
-            Json(json!({ "id": r.id, "tracks": r.tracks, "failed": r.failed.iter().map(|(f, e)| json!({ "file": f, "error": e })).collect::<Vec<_>>() })).into_response()
+            Json(json!({ "id": r.id, "tracks": r.tracks, "sections": r.sections, "failed": r.failed.iter().map(|(f, e)| json!({ "file": f, "error": e })).collect::<Vec<_>>() })).into_response()
         }
         Ok(Err(e)) => bad(e),
         Err(_) => bad("Falha interna.".into()),

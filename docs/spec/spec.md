@@ -163,6 +163,12 @@ entrada 1 deve aparecer no "Ch 1").
   tom, a marca T ou a saída da música atual recarrega. Voltar a 0 usa os
   originais. Mesma duração e mesma taxa do original.
 
+Partes do arquivo: na importação de uma pasta, os marcadores do WAV (`cue ` +
+`LIST adtl`/`labl`) da primeira faixa que os tiver viram as partes da música.
+Palavras de reconhecimento (`cue_words`: click/guia/contagem vão para os fones;
+`no_pitch_words`: faixas que começam fora da troca de tom) ficam na biblioteca
+e se editam em Configurações → Player.
+
 ## 5d. Escuta no Sona Bridge
 
 O bridge toca uma cópia do que chega do servidor (ou do que ele envia) numa

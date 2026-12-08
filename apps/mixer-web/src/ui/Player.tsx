@@ -571,11 +571,11 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
                   <td className="py-1.5 pr-2">
                     <button
                       type="button"
-                      aria-pressed={transposes(t)}
+                      aria-pressed={transposes(t, player.no_pitch_words)}
                       disabled={t.cue || t.out === 'fones'}
-                      title={t.cue || t.out === 'fones' ? `${t.name}: nunca é transposta` : `${transposes(t) ? 'Transpõe' : 'Não transpõe'} ${t.name} com o tom`}
-                      onClick={() => set(t, { transpose: !transposes(t) })}
-                      className={cx('h-7 w-7 rounded-md text-[13px] font-extrabold', t.cue || t.out === 'fones' ? 'cursor-not-allowed text-line-hi' : transposes(t) ? 'bg-[#a78bfa] text-deep' : 'border border-line bg-panel-2 text-muted hover:text-text')}
+                      title={t.cue || t.out === 'fones' ? `${t.name}: nunca é transposta` : `${transposes(t, player.no_pitch_words) ? 'Transpõe' : 'Não transpõe'} ${t.name} com o tom`}
+                      onClick={() => set(t, { transpose: !transposes(t, player.no_pitch_words) })}
+                      className={cx('h-7 w-7 rounded-md text-[13px] font-extrabold', t.cue || t.out === 'fones' ? 'cursor-not-allowed text-line-hi' : transposes(t, player.no_pitch_words) ? 'bg-[#a78bfa] text-deep' : 'border border-line bg-panel-2 text-muted hover:text-text')}
                     >
                       T
                     </button>

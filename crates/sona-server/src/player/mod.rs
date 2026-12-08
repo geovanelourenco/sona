@@ -8,6 +8,7 @@
 
 pub mod decode;
 pub mod library;
+pub mod markers;
 pub mod pitch;
 
 use crate::audio::player_rt::{PlayerRt, PlayerShared, DEST_CUE, DEST_OWN, DEST_SUM, STRIDE};
@@ -85,13 +86,13 @@ impl TrackMeta {
 
     /// A faixa acompanha a troca de tom: click, guia e contagem nunca; bateria e
     /// percussão começam desligadas (dá para ligar).
-    pub fn transposes(&self) -> bool {
+    pub fn transposes(&self, no_pitch_words: &[String]) -> bool {
         if self.cue || self.out == "fones" {
             return false;
         }
         self.transpose.unwrap_or_else(|| {
             let n = self.name.to_lowercase();
-            !(n.contains("bateria") || n.contains("percuss") || n.contains("drum"))
+            !no_pitch_words.iter().any(|w| n.contains(w.as_str()))
         })
     }
 }
@@ -157,18 +158,51 @@ pub struct Library {
     pub roots: Vec<String>,
     /// Para no fim de cada música (senão, toca a próxima).
     pub stop_at_end: bool,
+    /// Palavras no nome do arquivo que marcam click, guia e contagem (vão para os fones).
+    pub cue_words: Vec<String>,
+    /// Palavras que marcam faixas que não acompanham a troca de tom.
+    pub no_pitch_words: Vec<String>,
+}
+
+pub const DEFAULT_CUE_WORDS: [&str; 9] = ["click", "clique", "guia", "guide", "cue", "metronom", "metrônom", "count", "contagem"];
+pub const DEFAULT_NO_PITCH_WORDS: [&str; 3] = ["bateria", "percuss", "drum"];
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+/// Limpa uma lista editada na tela: minúsculas, sem vazios nem repetidos.
+fn clean_words(v: &Value) -> Option<Vec<String>> {
+    let a = v.as_array()?;
+    let mut out: Vec<String> = Vec::new();
+    for w in a.iter().filter_map(|x| x.as_str()) {
+        let w: String = w.trim().to_lowercase().chars().take(24).collect();
+        if !w.is_empty() && !out.contains(&w) && out.len() < 30 {
+            out.push(w);
+        }
+    }
+    Some(out)
 }
 
 impl Default for Library {
     fn default() -> Self {
-        Library { songs: Vec::new(), mode: Mode::Simple, master_db: 0.0, master_mute: false, roots: Vec::new(), stop_at_end: true }
+        Library {
+            songs: Vec::new(),
+            mode: Mode::Simple,
+            master_db: 0.0,
+            master_mute: false,
+            roots: Vec::new(),
+            stop_at_end: true,
+            cue_words: words(&DEFAULT_CUE_WORDS),
+            no_pitch_words: words(&DEFAULT_NO_PITCH_WORDS),
+        }
     }
 }
 
 /// Click, guia e contagem vão para o fone por padrão.
-pub fn looks_like_cue(name: &str) -> bool {
+pub fn looks_like_cue(name: &str, cue_words: &[String]) -> bool {
     let n = name.to_lowercase();
-    ["click", "clique", "guia", "guide", "cue", "metronom", "metrônom", "count", "contagem"].iter().any(|k| n.contains(k))
+    cue_words.iter().any(|k| n.contains(k.as_str()))
 }
 
 /// "03_Bateria-L.wav" → "03 Bateria L".
@@ -316,12 +350,13 @@ impl Player {
             return Ok(());
         }
         // Tom: usa os arquivos já renderizados; o que falta é renderizado em segundo plano.
+        let np = self.lib.lock().unwrap().no_pitch_words.clone();
         let todo: Vec<(usize, PathBuf, PathBuf)> = song
             .tracks
             .iter()
             .take(PLAYER_TRACKS)
             .enumerate()
-            .filter(|(_, t)| t.transposes())
+            .filter(|(_, t)| t.transposes(&np))
             .map(|(k, t)| (k, originals[k].clone(), pitch::cache_path(&dir, &t.file, shift, rate)))
             .collect();
         let paths_for = move |todo: &[(usize, PathBuf, PathBuf)]| {
@@ -474,7 +509,7 @@ impl Player {
         let fname = path.file_name().and_then(|f| f.to_str()).unwrap_or(file).to_string();
         let name = track_name(&fname);
         let meta = TrackMeta {
-            cue: looks_like_cue(&name),
+            cue: looks_like_cue(&name, &self.lib.lock().unwrap().cue_words),
             name,
             file: fname.clone(),
             channels: info.channels,
@@ -546,11 +581,12 @@ impl Player {
     /// Muda nome, BPM, tom e mix das faixas. A ordem das faixas não muda aqui.
     pub fn update_song(&self, id: &str, patch: &Value) -> Result<(), String> {
         let mut lib = self.lib.lock().unwrap();
+        let np = lib.no_pitch_words.clone();
         let song = lib.songs.iter_mut().find(|s| s.id == id).ok_or("Música não encontrada.")?;
         if let Some(n) = patch["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) {
             song.name = n.chars().take(80).collect();
         }
-        let before = (song.key_shift, song.tracks.iter().map(|t| (t.transposes(), t.out.clone())).collect::<Vec<_>>());
+        let before = (song.key_shift, song.tracks.iter().map(|t| (t.transposes(&np), t.out.clone())).collect::<Vec<_>>());
         if let Some(k) = patch["key_shift"].as_i64() {
             song.key_shift = (k as i32).clamp(-pitch::MAX_SHIFT, pitch::MAX_SHIFT);
         }
@@ -601,7 +637,7 @@ impl Player {
             }
         }
         let song = lib.songs.iter().find(|s| s.id == id).expect("existe");
-        let after = (song.key_shift, song.tracks.iter().map(|t| (t.transposes(), t.out.clone())).collect::<Vec<_>>());
+        let after = (song.key_shift, song.tracks.iter().map(|t| (t.transposes(&np), t.out.clone())).collect::<Vec<_>>());
         drop(lib);
         self.apply_gains();
         self.save();
@@ -658,6 +694,12 @@ impl Player {
         if let Some(b) = v["master_mute"].as_bool() {
             lib.master_mute = b;
         }
+        if let Some(w) = clean_words(&v["cue_words"]) {
+            lib.cue_words = w;
+        }
+        if let Some(w) = clean_words(&v["no_pitch_words"]) {
+            lib.no_pitch_words = w;
+        }
         drop(lib);
         self.apply_gains();
         self.save();
@@ -686,6 +728,8 @@ impl Player {
             "master_db": lib.master_db,
             "master_mute": lib.master_mute,
             "roots": lib.roots,
+            "cue_words": lib.cue_words,
+            "no_pitch_words": lib.no_pitch_words,
             "stop_at_end": lib.stop_at_end,
             "current": current,
             "playing": self.sh.playing.load(Relaxed),
@@ -863,11 +907,23 @@ mod tests {
     }
 
     #[test]
+    fn palavras_editaveis_sao_limpas_e_valem_para_o_tom() {
+        let v = serde_json::json!(["  Pad ", "pad", "", "CLICK"]);
+        assert_eq!(clean_words(&v), Some(vec!["pad".to_string(), "click".to_string()]));
+        assert_eq!(clean_words(&serde_json::json!("x")), None, "formato errado não apaga a lista");
+        let t = TrackMeta { name: "Cordas".into(), ..Default::default() };
+        assert!(t.transposes(&words(&DEFAULT_NO_PITCH_WORDS)));
+        assert!(!t.transposes(&["corda".to_string()]), "palavra nova tira a faixa do tom");
+    }
+
+    #[test]
     fn nomes_e_click() {
         assert_eq!(track_name("03_Bateria-L.wav"), "03 Bateria L");
-        assert!(looks_like_cue("Click"));
-        assert!(looks_like_cue("Guia de voz"));
-        assert!(!looks_like_cue("Baixo"));
+        let w = words(&DEFAULT_CUE_WORDS);
+        assert!(looks_like_cue("Click", &w));
+        assert!(looks_like_cue("Guia de voz", &w));
+        assert!(!looks_like_cue("Baixo", &w));
+        assert!(looks_like_cue("Pad ambiente", &["pad".to_string()]), "palavras editáveis");
         assert_eq!(safe_file_name("../x/Baixo.WAV").as_deref(), Some("Baixo.WAV"));
         assert!(safe_file_name("notas.txt").is_none());
         assert!(safe_file_name(".wav").is_none());
