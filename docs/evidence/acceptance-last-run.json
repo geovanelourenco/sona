@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-08T15:03:18.357Z",
+  "at": "2026-12-08T15:13:38.557Z",
   "platform": "linux",
   "results": [
     {
@@ -68,6 +68,21 @@
       "ok": true
     },
     {
+      "id": "FR-10",
+      "name": "cena com escopo: Recall Safe vence o escopo da cena",
+      "ok": true
+    },
+    {
+      "id": "FR-10",
+      "name": "grupo DCA e Mute Safe: o servidor guarda grupos e proteção",
+      "ok": true
+    },
+    {
+      "id": "FR-10",
+      "name": "show: guardar cópia e restaurar",
+      "ok": true
+    },
+    {
       "id": "FR-13",
       "name": "player multitrack: envia faixas, toca na mesa; click só no fone",
       "ok": true
@@ -75,6 +90,11 @@
     {
       "id": "FR-12",
       "name": "desligar o acesso remoto derruba todos os remotos",
+      "ok": true
+    },
+    {
+      "id": "FR-13",
+      "name": "biblioteca: navega só nas pastas escolhidas e importa a pasta conferindo as faixas",
       "ok": true
     },
     {

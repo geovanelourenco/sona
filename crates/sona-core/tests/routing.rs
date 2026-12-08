@@ -253,3 +253,35 @@ fn config_ida_e_volta_em_json() {
     let partial: MixerConfig = serde_json::from_str(r#"{"channels":[{"name":"x"}]}"#).unwrap();
     assert_eq!(partial.channels[0].eq, EqConfig::default(), "campos ausentes recebem o padrão");
 }
+
+/// DCA: o fader do grupo soma ao dos membros e o mute do grupo cala, menos quem tem Mute Safe.
+#[test]
+fn dca_move_e_cala_os_membros_no_motor() {
+    let mut cfg = two_mix_config();
+    cfg.ensure_dcas();
+    cfg.channels[0].dca = 1;
+    cfg.channels[1].dca = 1;
+    cfg.channels[0].fader_db = 0.0;
+    cfg.channels[1].fader_db = 0.0;
+    // só o bus de programa recebe: tira os envios do PA para medir limpo
+    cfg.channels[0].sends = vec![send(0, 0.0)];
+    cfg.channels[1].sends = vec![send(0, 0.0)];
+    let inputs = vec![sine(400.0, 0.3, 24_000), sine(900.0, 0.3, 24_000)];
+    let measure = |cfg: &MixerConfig| {
+        let (mut e, _h) = engine(cfg, layout(2, 4));
+        let out = run(&mut e, &inputs, 4, 24_000);
+        let t = tail(&out[0], 0.5);
+        (tone_amp(t, 400.0) / 0.3, tone_amp(t, 900.0) / 0.3)
+    };
+    let (a, b) = measure(&cfg);
+    assert!((db(a) - db(b)).abs() < 0.05 && db(a) > -0.1, "sem grupo ajustado, os dois passam inteiros");
+    cfg.dcas[0].fader_db = -12.0;
+    let (a, b) = measure(&cfg);
+    assert!((db(a) + 12.0).abs() < 0.1 && (db(b) + 12.0).abs() < 0.1, "grupo em -12 dB: {} e {}", db(a), db(b));
+    cfg.dcas[0].fader_db = 0.0;
+    cfg.dcas[0].mute = true;
+    cfg.channels[1].mute_safe = true;
+    let (a, b) = measure(&cfg);
+    assert!(a < 1e-4, "membro sem Mute Safe calou: {a}");
+    assert!(db(b) > -0.1, "membro com Mute Safe segue tocando: {}", db(b));
+}

@@ -2,7 +2,7 @@
 // Cobre FR-06, FR-07, FR-10, FR-12 e a regra "PA return nasce desligado".
 // Uso: cargo build --release -p sona-server && node tests/e2e/acceptance.mjs
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -241,6 +241,58 @@ await check('seg.', 'ciclo entre buses é recusado e o estado não muda', async 
 });
 
 
+await check('FR-10', 'cena com escopo: Recall Safe vence o escopo da cena', async () => {
+  const a = await client(admin);
+  const FADER = 1;
+  a.send({ type: 'patch', path: '/channels/0', value: { fader_db: -10, mute: false, safe: 0 } });
+  await a.until((m) => m.type === 'state' && m.state.mixer.channels[0].fader_db === -10);
+  a.send({ type: 'scene.save', name: 'Escopo e2e' });
+  await a.until((m) => m.type === 'state' && m.state.scenes.includes('Escopo e2e'));
+  a.send({ type: 'patch', path: '/channels/0', value: { fader_db: 0, mute: true } });
+  await a.until((m) => m.type === 'state' && m.state.mixer.channels[0].mute === true);
+  a.send({ type: 'patch', path: '/channels/0', value: { safe: FADER } });
+  await a.until((m) => m.type === 'state' && m.state.mixer.channels[0].safe === FADER);
+  a.send({ type: 'scene.recall', name: 'Escopo e2e' });
+  const st = await a.until((m) => m.type === 'state' && m.state.mixer.channels[0].mute === false);
+  assert.equal(st.state.mixer.channels[0].fader_db, 0, 'fader protegido pelo Recall Safe não voltou');
+  a.send({ type: 'patch', path: '/channels/0', value: { safe: 0, fader_db: -90 } });
+  a.send({ type: 'scene.delete', name: 'Escopo e2e' });
+  await a.until((m) => m.type === 'state' && !m.state.scenes.includes('Escopo e2e'));
+  a.ws.close();
+});
+
+await check('FR-10', 'grupo DCA e Mute Safe: o servidor guarda grupos e proteção', async () => {
+  const a = await client(admin);
+  assert.equal(a.state.mixer.dcas.length, 8);
+  a.send({ type: 'patch', path: '/channels/0', value: { dca: 1, mute_safe: false, fader_db: 0 } });
+  a.send({ type: 'patch', path: '/channels/1', value: { dca: 1, mute_safe: true, fader_db: 0 } });
+  a.send({ type: 'patch', path: '/dcas/0', value: { mute: true } });
+  await a.until((m) => m.type === 'state' && m.state.mixer.dcas[0].mute && m.state.mixer.channels[1].mute_safe);
+  // O efeito no áudio é provado no motor (routing.rs::dca_move_e_cala_os_membros_no_motor); aqui, o estado e o ciclo pelo servidor.
+  assert.equal(a.state.mixer.channels[0].dca, 1);
+  a.send({ type: 'patch', path: '/dcas/0', value: { mute: false } });
+  a.send({ type: 'patch', path: '/channels/0', value: { dca: 0, fader_db: -90 } });
+  a.send({ type: 'patch', path: '/channels/1', value: { dca: 0, mute_safe: false, fader_db: -90 } });
+  await sleep(200);
+  a.ws.close();
+});
+
+await check('FR-10', 'show: guardar cópia e restaurar', async () => {
+  const H = { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' };
+  const a = await client(admin);
+  const name0 = a.state.mixer.channels[5].name;
+  const made = await (await fetch(`${base}/api/show/backups`, { method: 'POST', headers: H, body: JSON.stringify({ label: 'e2e' }) })).json();
+  assert.ok(made.backups.length >= 1 && /e2e/.test(made.backups[0].file), JSON.stringify(made));
+  a.send({ type: 'patch', path: '/channels/5', value: { name: 'Mudado' } });
+  await a.until((m) => m.type === 'state' && m.state.mixer.channels[5].name === 'Mudado');
+  const r = await fetch(`${base}/api/show/restore`, { method: 'POST', headers: H, body: JSON.stringify({ file: made.backups[0].file }) });
+  assert.equal(r.status, 200, await r.text());
+  await a.until((m) => m.type === 'state' && m.state.mixer.channels[5].name === name0);
+  const bad = await fetch(`${base}/api/show/restore`, { method: 'POST', headers: H, body: JSON.stringify({ file: '../state.json' }) });
+  assert.equal(bad.status, 400, 'nome fora da lista de cópias é recusado');
+  a.ws.close();
+});
+
 /** WAV PCM 16 bits mono com um seno. */
 function wav(rate, seconds, freq) {
   const n = Math.round(rate * seconds);
@@ -329,6 +381,29 @@ const waitFor = async (pred, ms = 15000) => {
   }
   throw new Error('bridge não chegou ao estado esperado: ' + JSON.stringify(last));
 };
+await check('FR-13', 'biblioteca: navega só nas pastas escolhidas e importa a pasta conferindo as faixas', async () => {
+  const H = { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' };
+  const lib = mkdtempSync(join(tmpdir(), 'sona-biblioteca-'));
+  const song = join(lib, 'Louvor');
+  mkdirSync(song);
+  mkdirSync(join(lib, '..', 'sona-fora-' + process.pid), { recursive: true });
+  writeFileSync(join(song, '01 Click.wav'), wav(48000, 1, 1000));
+  writeFileSync(join(song, '02 Baixo.wav'), wav(48000, 1, 110));
+  const j = (method, url, body) => fetch(`${base}${url}`, { method, headers: H, body: body && JSON.stringify(body) });
+  assert.equal((await j('POST', '/api/player/roots', { roots: [lib] })).status, 200);
+  const top = await (await j('GET', `/api/player/browse?path=${encodeURIComponent(lib)}`)).json();
+  assert.equal(top.entries[0].name, 'Louvor');
+  assert.equal(top.entries[0].multitrack, true);
+  const out = await j('GET', `/api/player/browse?path=${encodeURIComponent(join(lib, '..'))}`);
+  assert.equal(out.status, 400, 'fora das pastas escolhidas');
+  const imp = await (await j('POST', '/api/player/import', { path: song })).json();
+  assert.equal(imp.tracks, 2, JSON.stringify(imp));
+  assert.equal((await j('POST', '/api/player/import', { path: song })).status, 400, 'não duplica');
+  const st = await (await j('GET', '/api/player')).json();
+  const s = st.songs.find((x) => x.id === imp.id);
+  assert.ok(s && s.tracks[0].cue, 'click reconhecido pelo nome');
+});
+
 const bridgeData = mkdtempSync(join(tmpdir(), 'sona-bridge-'));
 const br = spawn(bridgeBin, ['--data', bridgeData, '--port', String(BRIDGE_PORT), '--server', lanHost, '--password', 'culto-noite', '--name', 'OBS', '--send', 'sim', '--receive', 'sim', '--sim-ppm', '120'], { env: { ...process.env, NO_COLOR: '1' } });
 let brLog = '';
