@@ -9,7 +9,7 @@ Comandos (os de CLAUDE.md), todos com código de saída 0:
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test   # 96 testes, 0 falhas
 (cd apps/mixer-web && npm run typecheck && npm test && npm run build)          # 14 testes
 cargo build --release -p sona-server -p sona-bridge && node tests/e2e/acceptance.mjs   # 27/27
-SONA_E2E_REDUNDANCY=1 node tests/e2e/acceptance.mjs                            # 23/23 (na época, antes das novas verificações)
+SONA_E2E_REDUNDANCY=1 node tests/e2e/acceptance.mjs                            # 27/27
 ```
 
 O que isto prova: lógica, protocolo, telas e o fluxo servidor↔bridge pelo

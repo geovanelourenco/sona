@@ -161,3 +161,12 @@ Relato do responsável do produto, com fotos:
   sentido, perdas mínimas.
 - Pedidos atendidos em seguida: restaurar módulos do canal, canais para
   entradas além do 32 (Player L/R), pares estéreo das entradas USB.
+
+## 2026-12-08 — verificação completa e telas novas
+
+Ver `2026-12-08-verificacao-final.md` (comandos, máquina, o que não foi medido).
+Capturas em `screenshots/2026-12-08-*.png`: barra de grupos DCA, Rede dos
+bridges, Configurações (Player, Interface, Biblioteca, Show), abas Segurança e
+Plug-ins do canal, Cenas (escopo e Recall Safe), Player e Biblioteca. São do
+build de depuração no container, com dispositivo simulado (o "CPU" e os
+"atrasos" no topo vêm do build de depuração, não são medida de desempenho).
