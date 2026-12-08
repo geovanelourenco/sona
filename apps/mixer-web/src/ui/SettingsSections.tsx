@@ -1,5 +1,6 @@
 import { Cloud, X } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { driveApi, useDrive } from '../lib/gdrive';
 import { playerApi } from '../lib/player';
 import { useMixer } from '../lib/store';
 import { getUiPrefs, setUiPrefs, ZOOMS } from '../lib/uiPrefs';
@@ -51,15 +52,82 @@ export function LibrarySettings() {
           <Btn type="submit" disabled={!draft.trim()}>Adicionar</Btn>
         </form>
       </Card>
-      <Card title="Google Drive">
-        <div className="flex items-center gap-2 text-[12.5px] text-subtle">
-          <Cloud size={16} /> Não conectado
-        </div>
-        <p className="text-[11.5px] text-muted">
-          A conexão com o Google Drive precisa de uma conta Google autorizada para o Sona, e isso ainda não existe. Por enquanto, a biblioteca lê as pastas deste computador; uma pasta do Drive sincronizada no computador também serve.
-        </p>
-      </Card>
+      <DriveSettings />
     </div>
+  );
+}
+
+/** Conexão com o Google Drive: credenciais do app (Google Cloud do usuário) e login. */
+function DriveSettings() {
+  const toast = useMixer((s) => s.toast);
+  const [waiting, setWaiting] = useState(false);
+  const { status, refresh } = useDrive(waiting);
+  const [id, setId] = useState('');
+  const [secret, setSecret] = useState('');
+  const [edit, setEdit] = useState(false);
+  useEffect(() => {
+    if (status?.connected) setWaiting(false);
+  }, [status?.connected]);
+  const run = async (f: () => Promise<unknown>) => {
+    try {
+      await f();
+      await refresh();
+    } catch (e) {
+      toast('error', (e as Error).message);
+    }
+  };
+  const showForm = edit || (status && !status.configured);
+  return (
+    <Card title="Google Drive">
+      <div className="flex items-center gap-2 text-[12.5px] text-subtle">
+        <Cloud size={16} weight={status?.connected ? 'fill' : 'regular'} className={status?.connected ? 'text-ok-light' : undefined} />
+        {status?.connected ? 'Conectado (somente leitura)' : status?.configured ? 'Credenciais salvas, falta entrar com a conta Google' : 'Não configurado'}
+      </div>
+      {showForm ? (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await driveApi.credentials(id, secret);
+              setSecret('');
+              setEdit(false);
+            });
+          }}
+        >
+          <input value={id} onChange={(e) => setId(e.target.value)} placeholder="ID do cliente (termina em .apps.googleusercontent.com)" aria-label="ID do cliente" autoComplete="off" className="lm-field h-8 px-2 font-mono text-[11.5px]" />
+          <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" placeholder="Segredo do cliente" aria-label="Segredo do cliente" autoComplete="off" className="lm-field h-8 px-2 font-mono text-[11.5px]" />
+          <div className="flex gap-2">
+            <Btn type="submit" variant="primary" disabled={!id.trim() || !secret.trim()}>Salvar</Btn>
+            {edit && <Btn onClick={() => setEdit(false)}>Cancelar</Btn>}
+          </div>
+          <p className="text-[11.5px] leading-snug text-muted">
+            No Google Cloud Console: crie um projeto, ative a <i>Google Drive API</i> e crie uma credencial <i>ID do cliente OAuth</i> do tipo <i>App para computador</i>. Cole aqui o ID e o segredo. O Sona pede só a permissão de leitura e guarda isso apenas neste computador.
+          </p>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {!status?.connected && (
+            <Btn
+              variant="primary"
+              onClick={() =>
+                void run(async () => {
+                  const { url } = await driveApi.start();
+                  window.open(url, '_blank', 'noopener');
+                  setWaiting(true);
+                  setTimeout(() => setWaiting(false), 5 * 60_000);
+                })
+              }
+            >
+              {waiting ? 'Aguardando o login no navegador…' : 'Conectar ao Google'}
+            </Btn>
+          )}
+          {status?.connected && <Btn onClick={() => void run(() => driveApi.disconnect())}>Desconectar</Btn>}
+          <Btn onClick={() => { setId(status?.client_id ?? ''); setEdit(true); }}>Trocar credenciais</Btn>
+        </div>
+      )}
+      <p className="text-[11.5px] text-muted">O login só funciona abrindo o Sona neste computador (endereço 127.0.0.1). Importar uma pasta baixa os arquivos para o Sona e confere cada um.</p>
+    </Card>
   );
 }
 

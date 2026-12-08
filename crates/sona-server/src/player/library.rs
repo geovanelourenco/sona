@@ -131,24 +131,29 @@ pub fn import_folder(player: &Player, roots: &[String], path: &str) -> Result<Im
         return Err("Isso não é uma pasta.".into());
     }
     let source = dir.to_string_lossy().into_owned();
+    import_files(player, &name_of(&dir), &source, &audio_files(&dir))
+}
+
+/// Núcleo da importação: `files` (já no disco) viram as faixas de uma música
+/// nova. `source` identifica a origem (pasta ou `gdrive:<id>`) e evita duplicata.
+pub fn import_files(player: &Player, name: &str, source: &str, files: &[PathBuf]) -> Result<Imported, String> {
     if player.lib.lock().unwrap().songs.iter().any(|s| s.source == source) {
         return Err("Esta pasta já está na biblioteca.".into());
     }
-    let files = audio_files(&dir);
     if files.len() < 2 {
         return Err("A pasta precisa de pelo menos 2 arquivos de áudio para ser uma música multitrack.".into());
     }
     if files.len() > crate::audio::PLAYER_TRACKS {
         return Err(format!("A pasta tem {} arquivos; o limite é {} faixas por música.", files.len(), crate::audio::PLAYER_TRACKS));
     }
-    let id = player.create_song(&name_of(&dir))?;
+    let id = player.create_song(name)?;
     let mut out = Imported { id: id.clone(), ..Default::default() };
     for f in files {
-        let fname = name_of(&f);
+        let fname = name_of(f);
         let result = (|| -> Result<(), String> {
             let safe = safe_file_name(&fname).ok_or("nome de arquivo não aceito")?;
             let dst = player.upload_path(&id, &safe)?;
-            std::fs::copy(&f, &dst).map_err(|e| format!("não consegui copiar: {e}"))?;
+            std::fs::copy(f, &dst).map_err(|e| format!("não consegui copiar: {e}"))?;
             if let Err(e) = scan(&dst) {
                 let _ = std::fs::remove_file(&dst);
                 return Err(e);
@@ -168,13 +173,13 @@ pub fn import_folder(player: &Player, roots: &[String], path: &str) -> Result<Im
         ));
     }
     // Partes gravadas dentro do arquivo (marcadores do WAV): a primeira faixa que tiver.
-    let marks = audio_files(&dir).iter().map(|f| super::markers::read_wav_markers(f)).find(|m| !m.is_empty()).unwrap_or_default();
+    let marks = files.iter().map(|f| super::markers::read_wav_markers(f)).find(|m| !m.is_empty()).unwrap_or_default();
     if !marks.is_empty() {
         let sections: Vec<serde_json::Value> = marks.iter().map(|(at, name)| serde_json::json!({ "name": name, "at": at })).collect();
         let _ = player.update_song(&id, &serde_json::json!({ "sections": sections }));
         out.sections = marks.len();
     }
-    player.set_source(&id, &source);
+    player.set_source(&id, source);
     Ok(out)
 }
 
