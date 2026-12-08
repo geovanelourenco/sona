@@ -474,6 +474,12 @@ enum ClientMsg {
     SceneRecall { name: String },
     #[serde(rename = "scene.delete")]
     SceneDelete { name: String },
+    #[serde(rename = "scene.move")]
+    SceneMove { name: String, delta: i32 },
+    #[serde(rename = "scene.song")]
+    SceneSong { name: String, song: Option<String> },
+    #[serde(rename = "scene.scope")]
+    SceneScope { name: String, bus: bool, index: usize, bits: u16 },
     #[serde(rename = "ping")]
     Ping,
 }
@@ -560,6 +566,9 @@ async fn session(app: Shared, socket: WebSocket, name: String, token: String) {
                     store.delete_scene(&name);
                     Ok(())
                 }
+                ClientMsg::SceneMove { name, delta } => store.move_scene(&name, delta),
+                ClientMsg::SceneSong { name, song } => store.set_scene_song(&name, song),
+                ClientMsg::SceneScope { name, bus, index, bits } => store.set_scene_scope(&name, bus, index, bits),
                 ClientMsg::Ping => {
                     reply(json!({"type": "pong"}));
                     continue;
@@ -673,6 +682,24 @@ async fn player_get(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<So
     }
 }
 
+/// Ao carregar uma música, chama as cenas ligadas a ela (respeitando escopo e Recall Safe).
+/// A troca automática no fim da música não chama cena.
+fn recall_linked_scenes(app: &Shared, song: &str) {
+    let changed = {
+        let mut st = app.store.lock().unwrap();
+        let names = st.scenes_for_song(song);
+        for n in &names {
+            if let Err(e) = st.recall_scene(n) {
+                tracing::warn!("Cena \"{n}\" ligada à música não pôde ser chamada: {e}");
+            }
+        }
+        !names.is_empty()
+    };
+    if changed {
+        app.broadcast_state(0);
+    }
+}
+
 /// `{"action": "play" | "pause" | "stop" | "next" | "prev" | "seek" | "load" | "settings" | "reorder", …}`
 async fn player_action(
     State(app): State<Shared>,
@@ -691,11 +718,16 @@ async fn player_action(
             "pause" => p.pause(),
             "stop" => p.stop(),
             "seek" => p.seek_seconds(v["seconds"].as_f64().unwrap_or(0.0)),
-            "load" => p.load(v["id"].as_str().unwrap_or(""))?,
+            "load" => {
+                let id = v["id"].as_str().unwrap_or("");
+                p.load(id)?;
+                recall_linked_scenes(&app2, id);
+            }
             "next" | "prev" => {
                 let id = p.neighbor(if v["action"] == "next" { 1 } else { -1 }).ok_or("Não há outra música nessa direção.")?;
                 let was = p.sh.playing.load(Relaxed);
                 p.load(&id)?;
+                recall_linked_scenes(&app2, &id);
                 if was {
                     p.play();
                 }

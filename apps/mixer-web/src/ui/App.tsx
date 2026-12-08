@@ -7,8 +7,10 @@ import { Header, type View } from './Header';
 import { Login } from './Login';
 import { Player } from './Player';
 import { Routing } from './Routing';
-import { AudioSetup } from './AudioSetup';
-import { Settings } from './Settings';
+import { MonitorsView } from './MonitorsView';
+import { ScenesView } from './ScenesView';
+import { SettingsView } from './SettingsView';
+import { Sidebar } from './Sidebar';
 import { Setup } from './Setup';
 import { cx } from './kit';
 
@@ -24,7 +26,6 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('boot');
   const [access, setAccess] = useState<Access | null>(null);
   const [view, setView] = useState<View>('mesa');
-  const [settings, setSettings] = useState(false);
 
   const enter = useCallback(
     (t: string) => {
@@ -82,7 +83,6 @@ export function App() {
         <Header
           view={view}
           setView={setView}
-          onSettings={() => setSettings(true)}
           onLogout={
             access?.local && !access.app_password
               ? undefined
@@ -98,15 +98,24 @@ export function App() {
             Sem conexão com o servidor. O áudio continua no servidor; reconectando…
           </div>
         )}
-        {view === 'mesa' ? <Console /> : view === 'player' ? <Player /> : view === 'rotas' ? <Routing /> : <AudioSetup />}
-        {settings && (
-          <Settings
-            onClose={() => {
-              setSettings(false);
-              getAccess().then(setAccess).catch(() => {});
-            }}
-          />
-        )}
+        <div className="flex min-h-0 flex-1">
+          <Sidebar view={view} setView={setView} />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {view === 'mesa' ? (
+              <Console />
+            ) : view === 'cenas' ? (
+              <ScenesView />
+            ) : view === 'fones' ? (
+              <MonitorsView />
+            ) : view === 'player' ? (
+              <Player />
+            ) : view === 'rotas' ? (
+              <Routing />
+            ) : (
+              <SettingsView onAccessChanged={() => getAccess().then(setAccess).catch(() => {})} />
+            )}
+          </div>
+        </div>
       </div>
     );
   } else {

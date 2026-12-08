@@ -1,4 +1,4 @@
-import { Globe, LockSimple, X } from '@phosphor-icons/react';
+import { Globe, LockSimple } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { getAccess, updateAccess, type Access } from '../lib/access';
 import { useMixer } from '../lib/store';
@@ -8,7 +8,7 @@ import { Btn, cx } from './kit';
 type Editing = 'remote' | 'app' | null;
 
 /** Configurações de acesso: acesso remoto e senha do app. */
-export function Settings({ onClose }: { onClose: () => void }) {
+export function AccessSettings({ onChanged }: { onChanged?: () => void }) {
   const toast = useMixer((s) => s.toast);
   const [acc, setAcc] = useState<Access | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -18,10 +18,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const reload = () => getAccess().then(setAcc).catch(() => {});
   useEffect(() => {
     reload();
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  }, []);
 
   const save = async (change: Parameters<typeof updateAccess>[0], msg: string) => {
     setBusy(true);
@@ -31,6 +28,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       setEditing(null);
       setPw(null);
       await reload();
+      onChanged?.();
     } catch (e) {
       toast('error', (e as Error).message);
     } finally {
@@ -58,15 +56,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     );
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-deep/70 p-4 backdrop-blur-sm" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Configurações" className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-auto rounded-[18px] border border-line bg-panel p-6 shadow-[var(--shadow-modal)]">
-        <header className="flex items-center justify-between">
-          <h2 className="text-[16px] font-bold text-hi">Configurações</h2>
-          <button type="button" aria-label="Fechar" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-subtle hover:bg-panel-2 hover:text-text">
-            <X size={16} weight="bold" />
-          </button>
-        </header>
-
+    <div className="flex max-w-xl flex-col gap-4">
         <section className="flex flex-col gap-3 rounded-[14px] border border-line bg-panel-2/60 p-4">
           <div className="flex items-center gap-3">
             <Globe size={20} weight="bold" className="shrink-0 text-cyan" />
@@ -123,12 +113,9 @@ export function Settings({ onClose }: { onClose: () => void }) {
           )}
         </section>
 
-        <VersionInfo />
-
         <p className="text-[11px] leading-relaxed text-muted">
           Esqueceu uma senha? No computador do servidor: <code className="font-mono text-subtle">sona-server password --app --clear</code> ou <code className="font-mono text-subtle">--remote --clear</code>.
         </p>
-      </div>
     </div>
   );
 }
@@ -136,7 +123,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
 const short = (b: string) => (b === 'dev' ? 'dev' : b.slice(0, 7));
 
 /** Versão do servidor e da tela; avisa se forem builds diferentes. */
-function VersionInfo() {
+export function VersionInfo() {
   const server = useMixer((s) => s.server);
   const same = !server || server.build === __SONA_BUILD__;
   return (

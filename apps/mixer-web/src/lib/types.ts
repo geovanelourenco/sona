@@ -24,7 +24,29 @@ export interface ChannelConfig {
   mute: boolean;
   pan: number;
   sends: SendConfig[];
+  /** Em cena guardada: o que ela muda (bits de SCOPE). */
+  scope?: number;
+  /** Recall Safe: o que nenhuma cena muda neste canal. */
+  safe?: number;
 }
+
+/** Categorias de cena (bits de `scope` e `safe`). Espelho de sona_core::scope. */
+export const SCOPE = { FADER: 1, MUTE: 2, PAN: 4, INPUT: 8, HIGH_PASS: 16, EQ: 32, GATE: 64, COMP: 128, SENDS: 256, SOURCE: 512, NAME: 1024 } as const;
+export const SCOPE_ALL = 2047;
+export const SCOPE_DEFAULT = SCOPE_ALL & ~SCOPE.SOURCE; // tudo menos a fonte
+export const SCOPE_CATEGORIES: { bit: number; name: string; bus: boolean }[] = [
+  { bit: SCOPE.FADER, name: 'Faders', bus: true },
+  { bit: SCOPE.MUTE, name: 'Mute', bus: true },
+  { bit: SCOPE.PAN, name: 'Pan', bus: false },
+  { bit: SCOPE.INPUT, name: 'Entrada', bus: false },
+  { bit: SCOPE.HIGH_PASS, name: 'Passa-altas', bus: false },
+  { bit: SCOPE.EQ, name: 'EQ', bus: false },
+  { bit: SCOPE.GATE, name: 'Gate', bus: false },
+  { bit: SCOPE.COMP, name: 'Compres.', bus: false },
+  { bit: SCOPE.SENDS, name: 'Envios', bus: true },
+  { bit: SCOPE.SOURCE, name: 'Fonte (patch)', bus: false },
+  { bit: SCOPE.NAME, name: 'Nome e tags', bus: false },
+];
 
 export interface OutputPair { left: number; right: number }
 export interface MonitorConfig { follow: number | null; solo: number[]; solo_mode: 'pfl' | 'afl' }
@@ -38,6 +60,8 @@ export interface BusConfig {
   outputs: OutputPair[];
   bus_sends: { bus: number; level_db: number }[];
   monitor: MonitorConfig | null;
+  scope?: number;
+  safe?: number;
 }
 
 export interface MixerConfig { version: number; channels: ChannelConfig[]; buses: BusConfig[] }
@@ -48,6 +72,8 @@ export interface ServerState {
   rev: number;
   mixer: MixerConfig;
   scenes: string[];
+  scene_songs?: Record<string, string>;
+  scene_scopes?: Record<string, { channels: number[]; buses: number[] }>;
   validation: { errors: Issue[]; warnings: Issue[] };
   io: { inputs: Port[]; outputs: Port[] };
 }

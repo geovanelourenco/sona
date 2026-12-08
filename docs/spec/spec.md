@@ -40,6 +40,26 @@ faixa) e até 6 tags livres ("Vocal", "Banda"). A faixa mostra a primeira tag;
 a mesa filtra os canais por tag. Cor da tag é fixa pelo texto. Cenas guardam
 nome e tags junto com o mix.
 
+## 2c. Cenas, escopo e Recall Safe
+
+Cena = cópia do mix com ordem (número = posição) e, opcionalmente, uma música
+do Player. Cada canal e bus da cena guarda `scope` (bits do que a cena muda);
+o mix atual guarda `safe` (Recall Safe, vale para todas as cenas). Categorias:
+faders, mute, pan, entrada (trim e polaridade), passa-altas, EQ, gate,
+compressor, envios, fonte (patch), nome e tags. Padrão: tudo, menos a fonte.
+Em bus valem faders (fader, limitador e fone), mute e envios.
+
+- Chamar: muda só o que está no escopo e **não** está em Recall Safe.
+  Fontes, saídas, tipo e liga/desliga de bus só mudam se o escopo incluir a
+  fonte. Cenas antigas (sem `scope`) chamam como antes.
+- Atualizar com a mesa (`scene.save` numa cena que já existe): grava só o que
+  está no escopo; o escopo não muda.
+- Música ligada: carregar a música (`load`, `next`, `prev`) chama a cena. A
+  troca automática no fim da música não chama.
+- Mensagens: `scene.save|recall|delete` (`name`), `scene.move` (`name`, `delta`),
+  `scene.song` (`name`, `song`), `scene.scope` (`name`, `bus`, `index`, `bits`).
+  Recall Safe é `patch` em `/channels/N/safe` e `/buses/N/safe`.
+
 ## 3. Tipos de bus
 
 | Tipo | Uso | Regras |

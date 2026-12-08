@@ -46,6 +46,31 @@ impl SourceMap {
     }
 }
 
+/// Categorias de ajuste que uma cena pode mudar (bits de `scope` e `safe`).
+pub mod scope {
+    pub const FADER: u16 = 1 << 0;
+    pub const MUTE: u16 = 1 << 1;
+    pub const PAN: u16 = 1 << 2;
+    /// Ganho de entrada e polaridade.
+    pub const INPUT: u16 = 1 << 3;
+    pub const HIGH_PASS: u16 = 1 << 4;
+    pub const EQ: u16 = 1 << 5;
+    pub const GATE: u16 = 1 << 6;
+    pub const COMP: u16 = 1 << 7;
+    pub const SENDS: u16 = 1 << 8;
+    /// Fonte (patch): fora do padrão, trocar a entrada no meio do culto pode tirar o som.
+    pub const SOURCE: u16 = 1 << 9;
+    /// Nome e tags.
+    pub const NAME: u16 = 1 << 10;
+    pub const ALL: u16 = (1 << 11) - 1;
+    /// O que uma cena muda quando ninguém escolheu: tudo, menos a fonte.
+    pub const DEFAULT: u16 = ALL & !SOURCE;
+}
+
+fn default_scope() -> u16 {
+    scope::DEFAULT
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChannelConfig {
@@ -63,6 +88,11 @@ pub struct ChannelConfig {
     /// -1 (esquerda) a +1 (direita). Em fonte estéreo é balanço.
     pub pan: f32,
     pub sends: Vec<SendConfig>,
+    /// Em cena guardada: o que ela muda ao ser chamada (bits de `scope`).
+    #[serde(default = "default_scope")]
+    pub scope: u16,
+    /// Recall Safe, no mix atual: o que nenhuma cena muda neste canal.
+    pub safe: u16,
 }
 
 impl Default for ChannelConfig {
@@ -80,6 +110,8 @@ impl Default for ChannelConfig {
             mute: false,
             pan: 0.0,
             sends: Vec::new(),
+            scope: scope::DEFAULT,
+            safe: 0,
         }
     }
 }
@@ -272,6 +304,10 @@ pub struct BusConfig {
     pub outputs: Vec<OutputPair>,
     pub bus_sends: Vec<BusSendConfig>,
     pub monitor: Option<MonitorConfig>,
+    /// Como no canal: só `FADER` (fader, limitador e fone), `MUTE` e `SENDS` valem em bus.
+    #[serde(default = "default_scope")]
+    pub scope: u16,
+    pub safe: u16,
 }
 
 impl Default for BusConfig {
@@ -286,6 +322,8 @@ impl Default for BusConfig {
             outputs: Vec::new(),
             bus_sends: Vec::new(),
             monitor: None,
+            scope: scope::DEFAULT,
+            safe: 0,
         }
     }
 }

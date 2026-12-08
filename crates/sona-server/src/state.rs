@@ -16,11 +16,19 @@ pub struct Persisted {
     pub mixer: MixerConfig,
     #[serde(default)]
     pub scenes: BTreeMap<String, MixerConfig>,
+    /// Ordem das cenas (número = posição + 1). Cenas fora da lista vão para o fim, por nome.
+    #[serde(default)]
+    pub scene_order: Vec<String>,
+    /// Música do Player que chama a cena ao ser carregada.
+    #[serde(default)]
+    pub scene_songs: BTreeMap<String, String>,
 }
 
 pub struct Store {
     pub mixer: MixerConfig,
     pub scenes: BTreeMap<String, MixerConfig>,
+    pub scene_order: Vec<String>,
+    pub scene_songs: BTreeMap<String, String>,
     pub rev: u64,
     pub validation: Validation,
     pub io: IoLayout,
@@ -255,6 +263,62 @@ pub fn migrate(mut v: Value) -> Result<Persisted, String> {
     serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
+/// Copia de `src` para `dst` só as categorias de `mask` (bits de `scope`).
+pub fn copy_channel(dst: &mut ChannelConfig, src: &ChannelConfig, mask: u16) {
+    if mask & scope::FADER != 0 {
+        dst.fader_db = src.fader_db;
+    }
+    if mask & scope::MUTE != 0 {
+        dst.mute = src.mute;
+    }
+    if mask & scope::PAN != 0 {
+        dst.pan = src.pan;
+    }
+    if mask & scope::INPUT != 0 {
+        dst.trim_db = src.trim_db;
+        dst.polarity_invert = src.polarity_invert;
+    }
+    if mask & scope::HIGH_PASS != 0 {
+        dst.eq.high_pass_enabled = src.eq.high_pass_enabled;
+        dst.eq.high_pass_hz = src.eq.high_pass_hz;
+    }
+    if mask & scope::EQ != 0 {
+        dst.eq.enabled = src.eq.enabled;
+        dst.eq.bands = src.eq.bands.clone();
+    }
+    if mask & scope::GATE != 0 {
+        dst.gate = src.gate.clone();
+    }
+    if mask & scope::COMP != 0 {
+        dst.comp = src.comp.clone();
+    }
+    if mask & scope::SENDS != 0 {
+        dst.sends = src.sends.clone();
+    }
+    if mask & scope::SOURCE != 0 {
+        dst.source = src.source;
+    }
+    if mask & scope::NAME != 0 {
+        dst.name = src.name.clone();
+        dst.tags = src.tags.clone();
+    }
+}
+
+/// Em bus: `FADER` leva fader, limitador e fone; `MUTE`, o mute; `SENDS`, os envios para outros buses.
+pub fn copy_bus(dst: &mut BusConfig, src: &BusConfig, mask: u16) {
+    if mask & scope::FADER != 0 {
+        dst.fader_db = src.fader_db;
+        dst.limiter = src.limiter.clone();
+        dst.monitor = src.monitor.clone();
+    }
+    if mask & scope::MUTE != 0 {
+        dst.mute = src.mute;
+    }
+    if mask & scope::SENDS != 0 {
+        dst.bus_sends = src.bus_sends.clone();
+    }
+}
+
 /// Escrita atômica: arquivo temporário, fsync, rename.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
@@ -332,8 +396,13 @@ impl Store {
             Err(_) => None,
         };
         let fresh = persisted.is_none();
-        let Persisted { mut mixer, mut scenes, .. } =
-            persisted.unwrap_or_else(|| Persisted { format: STATE_FORMAT, mixer: default_mixer(&io), scenes: BTreeMap::new() });
+        let Persisted { mut mixer, mut scenes, scene_order, scene_songs, .. } = persisted.unwrap_or_else(|| Persisted {
+            format: STATE_FORMAT,
+            mixer: default_mixer(&io),
+            scenes: BTreeMap::new(),
+            scene_order: Vec::new(),
+            scene_songs: BTreeMap::new(),
+        });
         let adopted = adopt_primary_inputs(&mut mixer, &mut scenes, &io);
         let adopted = apply_desk_layout(&mut mixer, &mut scenes, &io) || adopted;
         let (rt, disconnected) = runtime_config(&mixer, &io);
@@ -346,7 +415,19 @@ impl Store {
         };
         validation.warnings.extend(disconnected);
         let (engine, handle) = Engine::new(layout.clone(), plan);
-        let mut store = Store { mixer, scenes, rev: 1, validation, io, layout, engine: handle, path, dirty: fresh || adopted };
+        let mut store = Store {
+            mixer,
+            scenes,
+            scene_order,
+            scene_songs,
+            rev: 1,
+            validation,
+            io,
+            layout,
+            engine: handle,
+            path,
+            dirty: fresh || adopted,
+        };
         if fresh {
             store.save();
         }
@@ -495,8 +576,39 @@ impl Store {
         self.commit(next)
     }
 
+    /// Nomes das cenas na ordem de exibição.
+    pub fn scene_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.scene_order.iter().filter(|n| self.scenes.contains_key(*n)).cloned().collect();
+        for n in self.scenes.keys() {
+            if !out.contains(n) {
+                out.push(n.clone());
+            }
+        }
+        out
+    }
+
+    /// Salva o mix atual. Cena nova: escopo padrão (tudo, menos a fonte). Cena
+    /// que já existe: só as categorias do escopo dela são atualizadas.
     pub fn save_scene(&mut self, name: &str) {
-        self.scenes.insert(name.to_string(), self.mixer.clone());
+        match self.scenes.get_mut(name) {
+            Some(old) => {
+                for (o, cur) in old.channels.iter_mut().zip(&self.mixer.channels) {
+                    let scope = o.scope;
+                    copy_channel(o, cur, scope);
+                }
+                for (o, cur) in old.buses.iter_mut().zip(&self.mixer.buses) {
+                    let scope = o.scope;
+                    copy_bus(o, cur, scope);
+                }
+            }
+            None => {
+                let mut sc = self.mixer.clone();
+                sc.channels.iter_mut().for_each(|c| (c.scope, c.safe) = (scope::DEFAULT, 0));
+                sc.buses.iter_mut().for_each(|b| (b.scope, b.safe) = (scope::DEFAULT, 0));
+                self.scenes.insert(name.to_string(), sc);
+                self.scene_order = self.scene_names();
+            }
+        }
         self.rev += 1;
         self.dirty = true;
     }
@@ -504,25 +616,71 @@ impl Store {
     pub fn delete_scene(&mut self, name: &str) -> bool {
         let had = self.scenes.remove(name).is_some();
         if had {
+            self.scene_order.retain(|n| n != name);
+            self.scene_songs.remove(name);
             self.rev += 1;
             self.dirty = true;
         }
         had
     }
 
-    /// Chama a cena sem mexer no roteamento físico: fontes dos canais, saídas,
-    /// tipo e liga/desliga dos buses ficam como estão (são do admin).
+    /// Sobe (`delta` < 0) ou desce a cena na lista.
+    pub fn move_scene(&mut self, name: &str, delta: i32) -> Result<(), PatchError> {
+        let mut order = self.scene_names();
+        let at = order.iter().position(|n| n == name).ok_or_else(|| PatchError::Invalid(format!("Cena \"{name}\" não existe.")))?;
+        let to = (at as i32 + delta).clamp(0, order.len() as i32 - 1) as usize;
+        let n = order.remove(at);
+        order.insert(to, n);
+        self.scene_order = order;
+        self.rev += 1;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Liga a cena a uma música do Player (`None` desliga).
+    pub fn set_scene_song(&mut self, name: &str, song: Option<String>) -> Result<(), PatchError> {
+        if !self.scenes.contains_key(name) {
+            return Err(PatchError::Invalid(format!("Cena \"{name}\" não existe.")));
+        }
+        match song {
+            Some(id) => self.scene_songs.insert(name.to_string(), id),
+            None => self.scene_songs.remove(name),
+        };
+        self.rev += 1;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Escolhe o que a cena muda em um canal (`bus` = false) ou bus (`bus` = true).
+    pub fn set_scene_scope(&mut self, name: &str, bus: bool, index: usize, bits: u16) -> Result<(), PatchError> {
+        let sc = self.scenes.get_mut(name).ok_or_else(|| PatchError::Invalid(format!("Cena \"{name}\" não existe.")))?;
+        let bits = bits & scope::ALL;
+        let slot = if bus { sc.buses.get_mut(index).map(|b| &mut b.scope) } else { sc.channels.get_mut(index).map(|c| &mut c.scope) };
+        *slot.ok_or_else(|| PatchError::Invalid("Canal ou bus fora da cena.".into()))? = bits;
+        self.rev += 1;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Cenas ligadas a uma música do Player.
+    pub fn scenes_for_song(&self, song: &str) -> Vec<String> {
+        self.scene_names().into_iter().filter(|n| self.scene_songs.get(n).is_some_and(|s| s == song)).collect()
+    }
+
+    /// Chama a cena: só muda o que está no escopo dela e não está em Recall Safe.
+    /// Fontes dos canais, saídas, tipo e liga/desliga dos buses só mudam se o
+    /// escopo incluir a fonte (nunca no padrão).
     pub fn recall_scene(&mut self, name: &str) -> Result<(), PatchError> {
         let scene = self.scenes.get(name).cloned().ok_or_else(|| PatchError::Invalid(format!("Cena \"{name}\" não existe.")))?;
         let mut next = self.mixer.clone();
-        for (cur, s) in next.channels.iter_mut().zip(scene.channels) {
-            let source = cur.source;
-            *cur = ChannelConfig { source, ..s };
+        for (cur, s) in next.channels.iter_mut().zip(&scene.channels) {
+            let mask = s.scope & !cur.safe;
+            copy_channel(cur, s, mask);
         }
         let nb = next.buses.len();
-        for (cur, s) in next.buses.iter_mut().zip(scene.buses) {
-            let (outputs, enabled, kind) = (cur.outputs.clone(), cur.enabled, cur.kind);
-            *cur = BusConfig { outputs, enabled, kind, ..s };
+        for (cur, s) in next.buses.iter_mut().zip(&scene.buses) {
+            let mask = s.scope & !cur.safe;
+            copy_bus(cur, s, mask);
         }
         // Envios que apontam para buses que não existem mais caem fora.
         for ch in &mut next.channels {
@@ -535,7 +693,12 @@ impl Store {
         serde_json::json!({
             "rev": self.rev,
             "mixer": self.mixer,
-            "scenes": self.scenes.keys().collect::<Vec<_>>(),
+            "scenes": self.scene_names(),
+            "scene_songs": self.scene_songs,
+            "scene_scopes": self.scenes.iter().map(|(n, m)| (n.clone(), serde_json::json!({
+                "channels": m.channels.iter().map(|c| c.scope).collect::<Vec<_>>(),
+                "buses": m.buses.iter().map(|b| b.scope).collect::<Vec<_>>(),
+            }))).collect::<BTreeMap<_, _>>(),
             "validation": self.validation,
             "io": self.io,
         })
@@ -546,7 +709,13 @@ impl Store {
     }
 
     pub fn save(&mut self) {
-        let p = Persisted { format: STATE_FORMAT, mixer: self.mixer.clone(), scenes: self.scenes.clone() };
+        let p = Persisted {
+            format: STATE_FORMAT,
+            mixer: self.mixer.clone(),
+            scenes: self.scenes.clone(),
+            scene_order: self.scene_order.clone(),
+            scene_songs: self.scene_songs.clone(),
+        };
         match serde_json::to_vec_pretty(&p).map_err(std::io::Error::other).and_then(|b| write_atomic(&self.path, &b)) {
             Ok(()) => self.dirty = false,
             Err(e) => tracing::error!("Falha ao salvar {}: {e}", self.path.display()),
@@ -738,5 +907,113 @@ mod player_tests {
         assert_eq!(store.mixer.channels.len(), base + 2);
         assert_eq!(store.mixer.channels[base + 1].name, "MT Guitarra");
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+    use crate::audio::{config::AudioConfig, host::plan_io};
+
+    fn store(tag: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!("sona-scenes-{tag}-{}", std::process::id()));
+        let (io, ..) = plan_io(&AudioConfig { primary: "sim".into(), ..Default::default() });
+        let layout = io.to_layout(48_000, 256);
+        Store::load(dir.join("state.json"), io, layout).0
+    }
+
+    #[test]
+    fn escopo_limita_o_que_a_cena_muda() {
+        let mut s = store("escopo");
+        s.mixer.channels[0].fader_db = -10.0;
+        s.mixer.channels[0].pan = -0.5;
+        s.mixer.channels[0].name = "Pastor".into();
+        s.save_scene("Culto");
+        // A cena só mexe no fader do canal 0.
+        s.set_scene_scope("Culto", false, 0, scope::FADER).unwrap();
+        s.mixer.channels[0].fader_db = 0.0;
+        s.mixer.channels[0].pan = 0.9;
+        s.mixer.channels[0].name = "Outro".into();
+        s.recall_scene("Culto").unwrap();
+        assert_eq!(s.mixer.channels[0].fader_db, -10.0);
+        assert_eq!(s.mixer.channels[0].pan, 0.9, "pan fora do escopo fica como está");
+        assert_eq!(s.mixer.channels[0].name, "Outro");
+    }
+
+    #[test]
+    fn recall_safe_vence_o_escopo() {
+        let mut s = store("safe");
+        s.mixer.channels[1].mute = false;
+        s.save_scene("A");
+        s.set_scene_scope("A", false, 1, scope::ALL).unwrap();
+        s.mixer.channels[1].mute = true;
+        s.mixer.channels[1].safe = scope::MUTE;
+        s.recall_scene("A").unwrap();
+        assert!(s.mixer.channels[1].mute, "mute protegido não muda");
+        assert_eq!(s.mixer.channels[1].safe, scope::MUTE, "a proteção continua");
+    }
+
+    #[test]
+    fn fonte_so_muda_se_o_escopo_pedir() {
+        let mut s = store("fonte");
+        let original = s.mixer.channels[0].source;
+        s.save_scene("A");
+        s.mixer.channels[0].source = SourceMap::None;
+        s.recall_scene("A").unwrap();
+        assert_eq!(s.mixer.channels[0].source, SourceMap::None, "padrão não toca na fonte");
+        s.set_scene_scope("A", false, 0, scope::DEFAULT | scope::SOURCE).unwrap();
+        s.recall_scene("A").unwrap();
+        assert_eq!(s.mixer.channels[0].source, original);
+    }
+
+    #[test]
+    fn atualizar_so_grava_o_escopo() {
+        let mut s = store("atualizar");
+        s.mixer.channels[0].fader_db = -6.0;
+        s.mixer.channels[0].pan = 0.2;
+        s.save_scene("A");
+        s.set_scene_scope("A", false, 0, scope::FADER).unwrap();
+        s.mixer.channels[0].fader_db = -20.0;
+        s.mixer.channels[0].pan = -1.0;
+        s.save_scene("A");
+        assert_eq!(s.scenes["A"].channels[0].fader_db, -20.0);
+        assert_eq!(s.scenes["A"].channels[0].pan, 0.2, "pan não está no escopo: mantém o antigo");
+        assert_eq!(s.scenes["A"].channels[0].scope, scope::FADER, "o escopo não muda ao atualizar");
+    }
+
+    #[test]
+    fn ordem_e_musica_da_cena() {
+        let mut s = store("ordem");
+        for n in ["B", "A", "C"] {
+            s.save_scene(n);
+        }
+        assert_eq!(s.scene_names(), ["B", "A", "C"], "ordem de criação, não alfabética");
+        s.move_scene("C", -2).unwrap();
+        assert_eq!(s.scene_names(), ["C", "B", "A"]);
+        s.set_scene_song("A", Some("m1".into())).unwrap();
+        assert_eq!(s.scenes_for_song("m1"), ["A"]);
+        s.delete_scene("A");
+        assert!(s.scenes_for_song("m1").is_empty());
+        assert!(s.move_scene("Z", 1).is_err());
+    }
+
+    #[test]
+    fn cena_antiga_sem_escopo_chama_como_antes() {
+        let mut s = store("antiga");
+        s.mixer.channels[0].fader_db = -4.0;
+        s.mixer.channels[0].name = "Voz".into();
+        s.save_scene("Velha");
+        // Simula arquivo antigo: os campos novos não existiam.
+        let mut v = serde_json::to_value(&s.scenes["Velha"]).unwrap();
+        for c in v["channels"].as_array_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("scope");
+            c.as_object_mut().unwrap().remove("safe");
+        }
+        s.scenes.insert("Velha".into(), serde_json::from_value(v).unwrap());
+        s.mixer.channels[0].fader_db = 0.0;
+        s.mixer.channels[0].name = "X".into();
+        s.recall_scene("Velha").unwrap();
+        assert_eq!(s.mixer.channels[0].fader_db, -4.0);
+        assert_eq!(s.mixer.channels[0].name, "Voz");
     }
 }
