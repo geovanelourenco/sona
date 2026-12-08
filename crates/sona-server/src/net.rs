@@ -28,6 +28,8 @@ pub struct LinkStats {
     pub packets_out: AtomicU64,
     pub lost: AtomicU64,
     pub late: AtomicU64,
+    /// Pacotes perdidos que a cópia do pacote seguinte devolveu.
+    pub recovered: AtomicU64,
     pub forged: AtomicU64,
 }
 
@@ -69,7 +71,7 @@ struct RxSession {
     writer: sona_core::drift::Writer,
     addr: Arc<Mutex<Option<SocketAddr>>>,
     stats: Arc<LinkStats>,
-    expected: Option<u32>,
+    rx: sona_net::Rx,
 }
 
 fn receive_loop(socket: UdpSocket, cmds: Receiver<RxCmd>) {
@@ -82,7 +84,7 @@ fn receive_loop(socket: UdpSocket, cmds: Receiver<RxCmd>) {
         while let Ok(c) = cmds.try_recv() {
             match c {
                 RxCmd::Add { session, key, writer, addr, stats } => {
-                    sessions.insert(session, RxSession { key, writer, addr, stats, expected: None });
+                    sessions.insert(session, RxSession { key, writer, addr, stats, rx: sona_net::Rx::default() });
                 }
                 RxCmd::Remove { session, back } => {
                     if let Some(s) = sessions.remove(&session) {
@@ -111,34 +113,29 @@ fn receive_loop(socket: UdpSocket, cmds: Receiver<RxCmd>) {
             continue;
         }
         s.stats.packets_in.fetch_add(1, Relaxed);
-        if let Some(exp) = s.expected {
-            let ahead = h.seq.wrapping_sub(exp);
-            if ahead > u32::MAX / 2 {
-                // Chegou depois do seguinte: tarde demais para tocar.
-                s.stats.late.fetch_add(1, Relaxed);
-                continue;
-            }
-            if ahead > 0 {
-                // Perdidos: silêncio no lugar mantém o tempo (até 50 pacotes).
-                s.stats.lost.fetch_add(ahead as u64, Relaxed);
-                for _ in 0..ahead.min(50) {
-                    s.writer.push_interleaved(&silence[..FRAMES * 2]);
-                }
-            }
-        }
-        s.expected = Some(h.seq.wrapping_add(1));
-        let frames = h.frames as usize;
         let ch = h.channels as usize;
-        for i in 0..frames {
-            let l = samples[i * ch];
-            let r = if ch > 1 { samples[i * ch + 1] } else { l };
-            stereo[2 * i] = l;
-            stereo[2 * i + 1] = r;
-        }
-        s.writer.push_interleaved(&stereo[..frames * 2]);
+        let frames = h.frames as usize;
+        let (lost0, late0, rec0) = (s.rx.lost, s.rx.late, s.rx.recovered);
+        let writer = &mut s.writer;
+        s.rx.accept(&h, &samples, |piece| match piece {
+            sona_net::Piece::Silence => writer.push_interleaved(&silence[..FRAMES * 2]),
+            sona_net::Piece::Audio(a) => {
+                for i in 0..frames {
+                    let l = a[i * ch];
+                    let r = if ch > 1 { a[i * ch + 1] } else { l };
+                    stereo[2 * i] = l;
+                    stereo[2 * i + 1] = r;
+                }
+                writer.push_interleaved(&stereo[..frames * 2]);
+            }
+        });
+        s.stats.lost.fetch_add(s.rx.lost - lost0, Relaxed);
+        s.stats.late.fetch_add(s.rx.late - late0, Relaxed);
+        s.stats.recovered.fetch_add(s.rx.recovered - rec0, Relaxed);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn send_loop(
     socket: UdpSocket,
     mut cons: rtrb::Consumer<f32>,
@@ -147,9 +144,12 @@ fn send_loop(
     addr: Arc<Mutex<Option<SocketAddr>>>,
     stats: Arc<LinkStats>,
     stop: Arc<AtomicBool>,
+    redundant: bool,
 ) -> rtrb::Consumer<f32> {
     let mut pkt = [0u8; MAX_PACKET];
     let mut chunk = vec![0.0f32; FRAMES * 2];
+    let mut prev = vec![0.0f32; FRAMES * 2];
+    let mut have_prev = false;
     let (mut seq, mut ts) = (0u32, 0u64);
     let mut last_alive = Instant::now();
     while !stop.load(Relaxed) {
@@ -162,19 +162,21 @@ fn send_loop(
             }
             let to = *addr.lock().unwrap();
             if let Some(to) = to {
-                let h = Header { kind: KIND_AUDIO, channels: 2, session, seq, timestamp: ts, frames: FRAMES as u16 };
-                let len = sona_net::encode(&mut pkt, &key, &h, &chunk);
+                let h = Header { kind: KIND_AUDIO, channels: 2, session, seq, timestamp: ts, frames: FRAMES as u16, redundant: false };
+                let len = sona_net::encode_with_prev(&mut pkt, &key, &h, &chunk, (redundant && have_prev).then_some(&prev[..]));
                 if socket.send_to(&pkt[..len], to).is_ok() {
                     stats.packets_out.fetch_add(1, Relaxed);
                 }
                 last_alive = Instant::now();
             }
+            prev.copy_from_slice(&chunk);
+            have_prev = true;
             seq = seq.wrapping_add(1);
             ts += FRAMES as u64;
         } else {
             if last_alive.elapsed() > Duration::from_secs(1) {
                 if let Some(to) = *addr.lock().unwrap() {
-                    let h = Header { kind: KIND_ALIVE, channels: 0, session, seq, timestamp: ts, frames: 0 };
+                    let h = Header { kind: KIND_ALIVE, channels: 0, session, seq, timestamp: ts, frames: 0, redundant: false };
                     let len = sona_net::encode(&mut pkt, &key, &h, &[]);
                     let _ = socket.send_to(&pkt[..len], to);
                 }
@@ -279,11 +281,15 @@ pub async fn bridge_session(app: Shared, socket: axum::extract::ws::WebSocket, p
     let stats = Arc::new(LinkStats::default());
     let _ = hub.cmd.lock().unwrap().send(RxCmd::Add { session, key, writer: incoming, addr: addr.clone(), stats: stats.clone() });
     let stop = Arc::new(AtomicBool::new(false));
+    let (redundant, net_profile) = {
+        let a = app.audio.lock().unwrap();
+        (a.net_redundancy, a.net_profile)
+    };
     let sender = {
         let (sock, addr, stats, stop) = (hub.socket.try_clone().expect("socket"), addr.clone(), stats.clone(), stop.clone());
         std::thread::Builder::new()
             .name("sona-rede-tx".into())
-            .spawn(move || send_loop(sock, outgoing, key, session, addr, stats, stop))
+            .spawn(move || send_loop(sock, outgoing, key, session, addr, stats, stop, redundant))
             .expect("thread de envio")
     };
     hub.links.lock().unwrap().insert(idx, (name.clone(), stats.clone(), Instant::now()));
@@ -300,6 +306,8 @@ pub async fn bridge_session(app: Shared, socket: axum::extract::ws::WebSocket, p
         "udp_port": hub.port,
         "sample_rate": sample_rate,
         "frames": FRAMES,
+        "redundancy": redundant,
+        "net_profile": net_profile,
     });
     let mut alive = sink.send(send(ok)).await.is_ok();
 
@@ -335,6 +343,7 @@ pub async fn bridge_session(app: Shared, socket: axum::extract::ws::WebSocket, p
                     "packets_out": stats.packets_out.load(Relaxed),
                     "lost": stats.lost.load(Relaxed),
                     "late": stats.late.load(Relaxed),
+                    "recovered": stats.recovered.load(Relaxed),
                     "drift_ppm": (slot.stats.correction_ppm() * 10.0).round() / 10.0,
                     "latency_ms": slot.stats.fill_frames.load(Relaxed) as f64 / sample_rate as f64 * 1000.0,
                     "underruns": slot.stats.underruns.load(Relaxed),

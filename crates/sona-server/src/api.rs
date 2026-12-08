@@ -123,6 +123,7 @@ impl App {
                     "packets_out": st.packets_out.load(Relaxed),
                     "lost": st.lost.load(Relaxed),
                     "late": st.late.load(Relaxed),
+                    "recovered": st.recovered.load(Relaxed),
                     "drift_ppm": ds.as_ref().map(|d| (d.correction_ppm() * 10.0).round() / 10.0),
                     "latency_ms": ds.as_ref().map(|d| (d.fill_frames.load(Relaxed) as f64 / sr * 10_000.0).round() / 10.0),
                     "underruns": ds.as_ref().map(|d| d.underruns.load(Relaxed)),

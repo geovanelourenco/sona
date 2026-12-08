@@ -5,7 +5,7 @@ use crate::audio::{self, Levels};
 use crate::config::BridgeConfig;
 use serde::Serialize;
 use serde_json::{json, Value};
-use sona_net::{Header, Key, FRAMES, KIND_ALIVE, KIND_AUDIO, MAX_PACKET};
+use sona_net::{net_queue, Header, Key, FRAMES, KIND_ALIVE, KIND_AUDIO, MAX_PACKET};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -27,6 +27,10 @@ pub struct Status {
     pub packets_in: u64,
     pub packets_out: u64,
     pub lost_in: u64,
+    /// Perdas que a cópia do pacote seguinte devolveu.
+    pub recovered_in: u64,
+    /// Redundância de pacotes ligada pelo servidor.
+    pub redundancy: bool,
     /// Estado que o servidor mede do nosso envio.
     pub server_view: Value,
     pub drift_ppm: f64,
@@ -224,6 +228,8 @@ impl Bridge {
             .and_then(|mut i| i.next())
             .ok_or(SessionEnd::Failed("Endereço do servidor inválido.".into()))?;
         let slot = ok["slot"].as_u64().map(|s| s as usize);
+        let redundant = ok["redundancy"].as_bool().unwrap_or(false);
+        let (net_start, net_max) = net_queue(ok["net_profile"].as_u64().unwrap_or(0) as u8);
 
         // Sessão UDP e aparelhos.
         let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| SessionEnd::Failed(e.to_string()))?;
@@ -232,8 +238,8 @@ impl Bridge {
         let counters = Arc::new(Counters::default());
 
         let (tx_prod, tx_cons) = rtrb::RingBuffer::<f32>::new(sr as usize); // 0,5 s
-        let (writer, mut reader, dstats) = sona_core::drift::bridge(2, sr as f64, 12.0);
-        reader.set_adaptive(80.0);
+        let (writer, mut reader, dstats) = sona_core::drift::bridge(2, sr as f64, net_start);
+        reader.set_adaptive(net_max);
 
         let mut send_err = None;
         let mut recv_err = None;
@@ -286,7 +292,7 @@ impl Bridge {
             let (sock, stop, counters) = (sock.try_clone().map_err(|e| SessionEnd::Failed(e.to_string()))?, stop.clone(), counters.clone());
             std::thread::Builder::new()
                 .name("bridge-tx".into())
-                .spawn(move || send_loop(sock, server_udp, tx_cons, key, session, sending, counters, stop))
+                .spawn(move || send_loop(sock, server_udp, tx_cons, key, session, sending, counters, stop, redundant))
                 .expect("thread")
         };
         let rx_thread = {
@@ -345,6 +351,8 @@ impl Bridge {
             s.packets_in = counters.packets_in.load(Relaxed);
             s.packets_out = counters.packets_out.load(Relaxed);
             s.lost_in = counters.lost.load(Relaxed);
+            s.recovered_in = counters.recovered.load(Relaxed);
+            s.redundancy = redundant;
             s.drift_ppm = (dstats.correction_ppm() * 10.0).round() / 10.0;
             s.latency_ms = (dstats.fill_frames.load(Relaxed) as f64 / sr as f64 * 10_000.0).round() / 10.0;
             s.underruns = dstats.underruns.load(Relaxed);
@@ -375,6 +383,7 @@ struct Counters {
     packets_in: AtomicU64,
     packets_out: AtomicU64,
     lost: AtomicU64,
+    recovered: AtomicU64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -387,9 +396,12 @@ fn send_loop(
     sending: bool,
     c: Arc<Counters>,
     stop: Arc<AtomicBool>,
+    redundant: bool,
 ) {
     let mut pkt = [0u8; MAX_PACKET];
     let mut chunk = vec![0.0f32; FRAMES * 2];
+    let mut prev = vec![0.0f32; FRAMES * 2];
+    let mut have_prev = false;
     let (mut seq, mut ts) = (0u32, 0u64);
     let mut last_alive = Instant::now() - Duration::from_secs(10);
     while !stop.load(Relaxed) {
@@ -400,8 +412,10 @@ fn send_loop(
                 chunk[a.len()..a.len() + b.len()].copy_from_slice(b);
                 ch.commit_all();
             }
-            let h = Header { kind: KIND_AUDIO, channels: 2, session, seq, timestamp: ts, frames: FRAMES as u16 };
-            let len = sona_net::encode(&mut pkt, &key, &h, &chunk);
+            let h = Header { kind: KIND_AUDIO, channels: 2, session, seq, timestamp: ts, frames: FRAMES as u16, redundant: false };
+            let len = sona_net::encode_with_prev(&mut pkt, &key, &h, &chunk, (redundant && have_prev).then_some(&prev[..]));
+            prev.copy_from_slice(&chunk);
+            have_prev = true;
             if sock.send_to(&pkt[..len], to).is_ok() {
                 c.packets_out.fetch_add(1, Relaxed);
             }
@@ -411,7 +425,7 @@ fn send_loop(
         } else {
             // Sinal de vida: o servidor aprende o nosso endereço por ele.
             if last_alive.elapsed() > Duration::from_millis(500) {
-                let h = Header { kind: KIND_ALIVE, channels: 0, session, seq, timestamp: ts, frames: 0 };
+                let h = Header { kind: KIND_ALIVE, channels: 0, session, seq, timestamp: ts, frames: 0, redundant: false };
                 let len = sona_net::encode(&mut pkt, &key, &h, &[]);
                 let _ = sock.send_to(&pkt[..len], to);
                 last_alive = Instant::now();
@@ -425,7 +439,7 @@ fn receive_loop(sock: UdpSocket, mut writer: sona_core::drift::Writer, key: Key,
     let mut buf = [0u8; MAX_PACKET + 64];
     let mut samples = vec![0.0f32; FRAMES * 4 * sona_net::MAX_CHANNELS];
     let silence = vec![0.0f32; FRAMES * 2];
-    let mut expected: Option<u32> = None;
+    let mut rx = sona_net::Rx::default();
     while !stop.load(Relaxed) {
         let Ok((n, _)) = sock.recv_from(&mut buf) else { continue };
         let Some(h) = sona_net::decode(&buf[..n], &key, &mut samples) else { continue };
@@ -433,19 +447,12 @@ fn receive_loop(sock: UdpSocket, mut writer: sona_core::drift::Writer, key: Key,
             continue;
         }
         c.packets_in.fetch_add(1, Relaxed);
-        if let Some(exp) = expected {
-            let ahead = h.seq.wrapping_sub(exp);
-            if ahead > u32::MAX / 2 {
-                continue;
-            }
-            if ahead > 0 {
-                c.lost.fetch_add(ahead as u64, Relaxed);
-                for _ in 0..ahead.min(50) {
-                    writer.push_interleaved(&silence);
-                }
-            }
-        }
-        expected = Some(h.seq.wrapping_add(1));
-        writer.push_interleaved(&samples[..h.frames as usize * 2]);
+        let (lost0, rec0) = (rx.lost, rx.recovered);
+        rx.accept(&h, &samples, |piece| match piece {
+            sona_net::Piece::Silence => writer.push_interleaved(&silence),
+            sona_net::Piece::Audio(a) => writer.push_interleaved(a),
+        });
+        c.lost.fetch_add(rx.lost - lost0, Relaxed);
+        c.recovered.fetch_add(rx.recovered - rec0, Relaxed);
     }
 }

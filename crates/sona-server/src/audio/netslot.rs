@@ -6,14 +6,7 @@ use sona_core::drift::{DriftStats, Reader, Writer};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
-/// Atraso alvo da fila de entrada de rede (absorve jitter da LAN). Cresce
-/// sozinho até o teto se a fila esvaziar (Wi-Fi ruim). Perfis em
-/// `AudioConfig::net_profile`: 0 = cabo, 1 = Wi-Fi bom, 2 = Wi-Fi instável.
-pub const NET_PROFILES: [(f64, f64); 3] = [(12.0, 80.0), (30.0, 120.0), (60.0, 200.0)];
-
-pub fn net_target(profile: u8) -> (f64, f64) {
-    NET_PROFILES[(profile as usize).min(NET_PROFILES.len() - 1)]
-}
+pub use sona_net::net_queue as net_target;
 
 /// Lado de rede de uma vaga, emprestado à sessão do bridge.
 pub struct NetEnds {

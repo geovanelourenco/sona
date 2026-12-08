@@ -220,8 +220,14 @@ Rotas `GET/POST /api/show/backups` e `POST /api/show/restore`.
 
 Rede dos bridges: `net_profile` em `data/audio.json` (0 cabo: fila 12 ms, teto
 80 ms; 1 Wi-Fi bom: 30/120 ms; 2 Wi-Fi instável: 60/200 ms), aplicado ao abrir o
-motor. A latência mostrada na tela é estimada, não medida. Redundância de
-pacotes (proteção contra perda) não existe.
+motor, e o bridge usa o mesmo perfil (o servidor o informa no `bridge.ok`). A
+latência mostrada na tela é estimada, não medida.
+
+Proteção contra perda (`net_redundancy`): o bit 0 do byte 7 do cabeçalho marca
+que a carga traz, depois das amostras do pacote, as do pacote anterior (2× de
+banda). Quem recebe (`sona_net::Rx`) usa a cópia quando falta exatamente o
+pacote anterior; perdas seguidas viram silêncio, como antes. Pacote sem a
+marca é idêntico ao da versão 1.
 
 ## 8. Requisitos e onde são verificados
 

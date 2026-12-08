@@ -1,7 +1,8 @@
 import { ArrowsClockwise, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { tokenStore, useMixer } from '../lib/store';
-import { Btn, Card, cx } from './kit';
+import { estimateMs, NET_PROFILES, netVerdict } from '../lib/netVerdict';
+import { Btn, Card, cx, Switch } from './kit';
 
 // Espelho de crates/sona-server/src/audio/config.rs e host.rs.
 interface Secondary {
@@ -16,13 +17,6 @@ const SLACK_PROFILES = [
   { slack: 0.5, label: 'Baixa latência' },
 ];
 
-// Espelho de NET_PROFILES em audio/netslot.rs: fila inicial e teto, em ms.
-const NET_PROFILES = [
-  { label: 'Cabo', hint: 'Ethernet na mesma rede', start: 12, max: 80 },
-  { label: 'Wi-Fi bom', hint: 'Wi-Fi 5 GHz próximo do roteador', start: 30, max: 120 },
-  { label: 'Wi-Fi instável', hint: 'Sinal fraco ou rede cheia', start: 60, max: 200 },
-];
-
 interface AudioConfig {
   sample_rate: number;
   block: number;
@@ -31,6 +25,7 @@ interface AudioConfig {
   secondary: Secondary[];
   input_slack: number;
   net_profile?: number;
+  net_redundancy?: boolean;
 }
 export interface DeviceStatus {
   role: 'principal' | 'entrada' | 'saída';
@@ -285,15 +280,57 @@ export function AudioSetup() {
               </button>
             ))}
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[12.5px] font-semibold text-text">Proteção contra perda de pacotes</div>
+              <div className="text-[11.5px] text-muted">Cada pacote repete o anterior: uma perda isolada é recuperada sem falha no som. Usa o dobro de banda de rede.</div>
+            </div>
+            <Switch label="Proteção contra perda" on={!!cfg.net_redundancy} onChange={(v) => set({ net_redundancy: v })} />
+          </div>
+          <table className="w-full text-left text-[11.5px]">
+            <caption className="pb-1 text-left text-[11px] text-muted">Latência estimada de um bridge até a mesa (conta, não medição)</caption>
+            <thead className="text-muted">
+              <tr>
+                <th className="py-1 font-semibold">Perfil</th>
+                <th className="py-1 font-semibold">Fila</th>
+                <th className="py-1 font-semibold">Estimada</th>
+                <th className="py-1 font-semibold">No pior caso</th>
+              </tr>
+            </thead>
+            <tbody>
+              {NET_PROFILES.map((p, i) => {
+                const blockMs = (cfg.block / cfg.sample_rate) * 1000;
+                const cur = (cfg.net_profile ?? 0) === i;
+                return (
+                  <tr key={p.label} className={cx('border-t border-line/50', cur ? 'text-hi' : 'text-subtle')}>
+                    <td className="py-1 font-semibold">{p.label}{cur ? ' ●' : ''}</td>
+                    <td className="py-1 font-mono">{p.start} ms</td>
+                    <td className="py-1 font-mono">≈ {estimateMs(p.start, blockMs).toFixed(0)} ms</td>
+                    <td className="py-1 font-mono">até {estimateMs(p.max, blockMs).toFixed(0)} ms</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="text-[11.5px] text-muted">Fila + pacote de 2,5 ms + bloco. Perfil e proteção valem ao aplicar. Perda recuperada atrasa só aquele pacote em 2,5 ms.</p>
           {(() => {
-            const np = NET_PROFILES[cfg.net_profile ?? 0] ?? NET_PROFILES[0]!;
-            const blockMs = (cfg.block / cfg.sample_rate) * 1000;
-            const est = (q: number) => (q + 2.5 + blockMs).toFixed(0);
+            const bridges = engine?.bridges ?? [];
+            const v = netVerdict(bridges, !!saved?.net_redundancy);
+            const tone = v.level === 'ok' ? 'border-ok/50 text-ok-light' : v.level === 'warn' ? 'border-warn/60 text-warn-light' : v.level === 'bad' ? 'border-live/60 text-text' : 'border-line text-subtle';
             return (
-              <p className="text-[11.5px] text-muted">
-                Latência estimada de um bridge até a mesa: cerca de {est(np.start)} ms (fila {np.start} ms + pacote 2,5 ms + bloco {blockMs.toFixed(1)} ms), podendo subir até {est(np.max)} ms se a rede
-                piorar. É uma conta, não uma medição. Mais proteção = mais atraso. Vale ao aplicar.
-              </p>
+              <div className="flex flex-col gap-2">
+                <div role="status" className={cx('rounded-lg border bg-black/30 px-3 py-2 text-[12px] font-semibold', tone)}>{v.text}</div>
+                {bridges.map((b) => (
+                  <div key={b.slot} className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-subtle">
+                    <b className="text-text">{b.name || `Vaga ${b.slot + 1}`}</b>
+                    <span>perdidos <b className={cx(b.lost > 0 && 'text-warn-light')}>{b.lost}</b></span>
+                    <span>recuperados <b>{b.recovered}</b></span>
+                    <span>atrasados <b className={cx(b.late > 0 && 'text-warn-light')}>{b.late}</b></span>
+                    <span>falhas da fila <b className={cx((b.underruns ?? 0) > 0 && 'text-warn-light')}>{b.underruns ?? 0}</b></span>
+                    <span>atraso da fila <b>{b.latency_ms ?? '–'} ms</b></span>
+                  </div>
+                ))}
+              </div>
             );
           })()}
         </Card>

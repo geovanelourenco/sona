@@ -84,6 +84,20 @@ export interface ServerState {
   io: { inputs: Port[]; outputs: Port[] };
 }
 
+export interface BridgeStatus {
+  slot: number;
+  name: string;
+  seconds: number;
+  packets_in: number;
+  packets_out: number;
+  lost: number;
+  late: number;
+  recovered: number;
+  drift_ppm: number | null;
+  latency_ms: number | null;
+  underruns: number | null;
+}
+
 export interface EngineStatus {
   device: string;
   running: boolean;
@@ -96,6 +110,7 @@ export interface EngineStatus {
   input_reserve?: number;
   blocks: number;
   clients: number;
+  bridges?: BridgeStatus[];
   devices?: { role: string; name: string; label: string; connected: boolean; error: string | null; drift_ppm: number | null; latency_ms: number | null; underruns: number; overruns: number }[];
 }
 

@@ -16,6 +16,9 @@ const data = mkdtempSync(join(tmpdir(), 'sona-e2e-'));
 const PORT = 7399;
 const base = `http://127.0.0.1:${PORT}`;
 const results = [];
+// SONA_E2E_REDUNDANCY=1: liga a proteção contra perda de pacotes no servidor.
+const REDUNDANCY = process.env.SONA_E2E_REDUNDANCY === '1';
+if (REDUNDANCY) writeFileSync(join(data, 'audio.json'), JSON.stringify({ net_redundancy: true }));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function start(args = ['--data', data, '--port', String(PORT)]) {
@@ -359,6 +362,7 @@ await check('FR-08', 'bridge envia e recebe ao mesmo tempo, pela rede, com deriv
   const lateUnderruns = s2.server_view.underruns - before.server_view.underruns;
   console.log(`      ida e volta ${s2.sim_latency_ms} ms; servidor corrige ${s2.server_view.drift_ppm} ppm; bridge corrige ${s2.drift_ppm} ppm; perdas ${s2.lost_in}/${s2.server_view.lost}; nível ${s2.recv_peak.toFixed(3)}`);
   assert.equal(st.slot, 0);
+  assert.equal(s2.redundancy, REDUNDANCY, 'bridge soube se a proteção está ligada');
   assert.equal(s2.lost_in, 0);
   assert.equal(s2.server_view.lost, 0);
   // Máquina virtual compartilhada: pausas de agendamento podem esvaziar a fila

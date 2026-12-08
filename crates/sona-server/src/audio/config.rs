@@ -47,6 +47,8 @@ pub struct AudioConfig {
     pub input_slack: f32,
     /// Fila de jitter dos bridges: 0 = cabo, 1 = Wi-Fi bom, 2 = Wi-Fi instável.
     pub net_profile: u8,
+    /// Cada pacote de rede repete o anterior: recupera 1 perda seguida ao custo de 2× de banda.
+    pub net_redundancy: bool,
 }
 
 impl Default for AudioConfig {
@@ -59,6 +61,7 @@ impl Default for AudioConfig {
             secondary: Vec::new(),
             input_slack: 1.0,
             net_profile: 0,
+            net_redundancy: false,
         }
     }
 }
