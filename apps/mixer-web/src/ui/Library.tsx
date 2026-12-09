@@ -2,7 +2,6 @@ import { ArrowLeft, Cloud, CloudCheck, CloudWarning, Folder, FolderOpen, MusicNo
 import { useCallback, useEffect, useState } from 'react';
 import { playerApi, type Browse, type BrowseEntry, type PlayerState } from '../lib/player';
 import { useMixer } from '../lib/store';
-import { DriveLibrary } from './DriveLibrary';
 import { Btn, Card, cx } from './kit';
 
 /** Biblioteca: navega nas pastas do computador, acha pastas multitrack e importa para o Sona. */
@@ -14,7 +13,6 @@ export function Library({ player, run }: { player: PlayerState; run: (p: Promise
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
-  const [source, setSource] = useState<'local' | 'gdrive'>('local');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const imported = new Set(player.songs.map((s) => s.source).filter(Boolean));
@@ -54,22 +52,18 @@ export function Library({ player, run }: { player: PlayerState; run: (p: Promise
     <Card
       title="Biblioteca"
       right={
-        source === 'local' ? (
-          <Btn variant="ghost" aria-label="Editar pastas da biblioteca" onClick={() => setEditing(!editing)}>
-            <PencilSimple size={13} weight="bold" /> Pastas
-          </Btn>
-        ) : undefined
+        <Btn variant="ghost" aria-label="Editar pastas da biblioteca" onClick={() => setEditing(!editing)}>
+          <PencilSimple size={13} weight="bold" /> Pastas
+        </Btn>
       }
     >
       <div role="group" aria-label="Fonte" className="flex gap-1 rounded-lg bg-deep p-0.5 text-[11.5px] font-bold">
-        {([['local', 'Este computador'], ['gdrive', 'Google Drive']] as const).map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={source === k} onClick={() => { setSource(k); setEditing(false); }} className={cx('flex-1 rounded-md px-2 py-1 text-center', source === k ? 'bg-surface text-hi' : 'text-muted hover:text-text')}>
-            {label}
-          </button>
-        ))}
+        <span className="flex-1 rounded-md bg-surface px-2 py-1 text-center text-hi">Este computador</span>
+        <span className="flex-1 cursor-not-allowed rounded-md px-2 py-1 text-center text-muted" title="Google Drive precisa de uma conta Google autorizada para o Sona. Ainda não está disponível.">
+          Google Drive
+        </span>
       </div>
-      {source === 'gdrive' && <DriveLibrary player={player} />}
-      {source === 'local' && editing && (
+      {editing && (
         <div className="flex flex-col gap-1.5 rounded-lg bg-bg/60 p-2">
           {roots.length === 0 && <p className="text-[11.5px] text-muted">Nenhuma pasta ainda. Digite o caminho de uma pasta com suas músicas (ex.: D:\Cultos).</p>}
           {roots.map((r) => (
@@ -93,7 +87,7 @@ export function Library({ player, run }: { player: PlayerState; run: (p: Promise
           </form>
         </div>
       )}
-      {source !== 'local' ? null : !editing && roots.length === 0 ? (
+      {!editing && roots.length === 0 ? (
         <p className="text-[12px] leading-snug text-muted">Escolha as pastas do computador onde estão as músicas (botão “Pastas”). O Sona só enxerga o que estiver nelas.</p>
       ) : !editing ? (
         <>

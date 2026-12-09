@@ -9,7 +9,6 @@ pub mod api;
 pub mod audio;
 pub mod auth;
 pub mod bench;
-pub mod cloud;
 pub mod net;
 pub mod player;
 pub mod state;
@@ -133,8 +132,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
             }
         }
     };
-    let app =
-        api::App::new(store, auth, stats, host, audio_cfg, audio_path, lan.clone(), player, cloud::Gdrive::open(opts.data.join("cloud")));
+    let app = api::App::new(store, auth, stats, host, audio_cfg, audio_path, lan.clone(), player);
     app.player_changed();
     *app.announcement.lock().unwrap() = announcement;
     api::spawn_meter_task(app.clone());

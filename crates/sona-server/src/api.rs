@@ -45,7 +45,6 @@ pub struct App {
     pub lan_urls: Vec<String>,
     login_failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     pub player: Arc<crate::player::Player>,
-    pub cloud: Arc<crate::cloud::Gdrive>,
 }
 
 /// Tentativas erradas seguidas antes de bloquear um IP.
@@ -65,7 +64,6 @@ impl App {
         audio_path: std::path::PathBuf,
         lan_urls: Vec<String>,
         player: Arc<crate::player::Player>,
-        cloud: Arc<crate::cloud::Gdrive>,
     ) -> Shared {
         let (tx, _) = broadcast::channel(256);
         Arc::new(App {
@@ -84,7 +82,6 @@ impl App {
             lan_urls,
             login_failures: Mutex::new(HashMap::new()),
             player,
-            cloud,
         })
     }
 
@@ -199,13 +196,6 @@ pub fn router(app: Shared, web_dir: Option<std::path::PathBuf>) -> Router {
         .route("/api/player/browse", get(player_browse))
         .route("/api/player/roots", axum::routing::post(player_roots))
         .route("/api/player/import", axum::routing::post(player_import))
-        .route("/api/cloud/gdrive", get(gdrive_status))
-        .route("/api/cloud/gdrive/credentials", axum::routing::post(gdrive_credentials))
-        .route("/api/cloud/gdrive/start", axum::routing::post(gdrive_start))
-        .route("/api/cloud/gdrive/callback", get(gdrive_callback))
-        .route("/api/cloud/gdrive/browse", get(gdrive_browse))
-        .route("/api/cloud/gdrive/import", axum::routing::post(gdrive_import))
-        .route("/api/cloud/gdrive/disconnect", axum::routing::post(gdrive_disconnect))
         .route("/api/player/songs", axum::routing::post(player_create))
         .route("/api/player/songs/{id}", axum::routing::post(player_update).delete(player_delete))
         .route(
@@ -739,139 +729,6 @@ pub fn spawn_save_task(app: Shared) {
             .map(|rev| last_rev = rev);
         }
     });
-}
-
-// ── Google Drive ──
-
-fn gdrive_snapshot(app: &App) -> Value {
-    let mut v = app.cloud.status();
-    v["jobs"] = app.cloud.jobs_json();
-    v
-}
-
-async fn gdrive_status(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
-    match authed(&app, bearer(&headers), &peer) {
-        Ok(_) => Json(gdrive_snapshot(&app)).into_response(),
-        Err(r) => r,
-    }
-}
-
-/// Credenciais e login só pelo computador do servidor: o Google devolve o
-/// navegador para 127.0.0.1, e o segredo não deve trafegar pela rede.
-#[allow(clippy::result_large_err)]
-fn local_only(peer: &SocketAddr) -> Result<(), Response> {
-    if is_local(peer) {
-        Ok(())
-    } else {
-        Err(deny(StatusCode::FORBIDDEN, "Conectar o Google Drive só é possível neste computador (o que roda o Sona)."))
-    }
-}
-
-async fn gdrive_credentials(
-    State(app): State<Shared>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    Json(v): Json<Value>,
-) -> Response {
-    if let Err(r) = authed(&app, bearer(&headers), &peer).and_then(|_| local_only(&peer)) {
-        return r;
-    }
-    match app.cloud.set_credentials(v["client_id"].as_str().unwrap_or(""), v["client_secret"].as_str().unwrap_or("")) {
-        Ok(()) => Json(gdrive_snapshot(&app)).into_response(),
-        Err(e) => bad(e),
-    }
-}
-
-/// `POST /api/cloud/gdrive/start` → `{"url": "…"}` para abrir no navegador.
-async fn gdrive_start(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
-    if let Err(r) = authed(&app, bearer(&headers), &peer).and_then(|_| local_only(&peer)) {
-        return r;
-    }
-    let host = headers.get(axum::http::header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
-    if !matches!(name, "127.0.0.1" | "localhost") {
-        return bad("Abra o Sona por http://127.0.0.1 (neste computador) para conectar o Google Drive.".into());
-    }
-    match app.cloud.begin(&format!("http://{host}/api/cloud/gdrive/callback")) {
-        Ok(url) => Json(json!({ "url": url })).into_response(),
-        Err(e) => bad(e),
-    }
-}
-
-/// Retorno do Google no navegador. Sem token do Sona: vale o `state` secreto de uso único.
-async fn gdrive_callback(
-    State(app): State<Shared>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
-) -> Response {
-    let page = |ok: bool, msg: &str| {
-        let msg = msg.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        let html = format!(
-            "<!doctype html><meta charset=utf-8><title>Sona</title><body style=\"font-family:system-ui;background:#0b0b10;color:#eee;display:grid;place-items:center;height:100vh;margin:0\"><div style=\"max-width:420px;text-align:center\"><h2>{}</h2><p>{msg}</p></div>",
-            if ok { "Google Drive conectado" } else { "Não foi possível conectar" }
-        );
-        (if ok { StatusCode::OK } else { StatusCode::BAD_REQUEST }, [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")], html)
-            .into_response()
-    };
-    if !is_local(&peer) {
-        return page(false, "Este retorno só vale neste computador.");
-    }
-    if let Some(e) = q.get("error") {
-        return page(false, &format!("O Google informou: {e}."));
-    }
-    let (Some(state), Some(code)) = (q.get("state").cloned(), q.get("code").cloned()) else {
-        return page(false, "Faltam dados no retorno do Google.");
-    };
-    let app2 = app.clone();
-    match tokio::task::spawn_blocking(move || app2.cloud.finish(&state, &code)).await {
-        Ok(Ok(())) => page(true, "Pode fechar esta janela e voltar ao Sona."),
-        Ok(Err(e)) => page(false, &e),
-        Err(_) => page(false, "Falha interna."),
-    }
-}
-
-async fn gdrive_browse(
-    State(app): State<Shared>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
-) -> Response {
-    if let Err(r) = authed(&app, bearer(&headers), &peer) {
-        return r;
-    }
-    let path = q.get("path").filter(|p| !p.is_empty()).cloned().unwrap_or_else(|| "root".into());
-    match tokio::task::spawn_blocking(move || app.cloud.browse(&path)).await {
-        Ok(Ok(v)) => Json(v).into_response(),
-        Ok(Err(e)) => bad(e),
-        Err(_) => bad("Falha interna.".into()),
-    }
-}
-
-async fn gdrive_import(
-    State(app): State<Shared>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    Json(v): Json<Value>,
-) -> Response {
-    if let Err(r) = authed(&app, bearer(&headers), &peer) {
-        return r;
-    }
-    let (folder, name) = (v["folder"].as_str().unwrap_or("").to_string(), v["name"].as_str().unwrap_or("Música do Drive").to_string());
-    let app2 = app.clone();
-    match app.cloud.start_import(app.player.clone(), &folder, &name, move || app2.player_changed()) {
-        Ok(id) => Json(json!({ "job": id })).into_response(),
-        Err(e) => bad(e),
-    }
-}
-
-async fn gdrive_disconnect(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
-    if let Err(r) = authed(&app, bearer(&headers), &peer).and_then(|_| local_only(&peer)) {
-        return r;
-    }
-    match app.cloud.disconnect() {
-        Ok(()) => Json(gdrive_snapshot(&app)).into_response(),
-        Err(e) => bad(e),
-    }
 }
 
 // ── Player multitrack ──

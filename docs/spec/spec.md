@@ -147,23 +147,9 @@ entrada 1 deve aparecer no "Ch 1").
   e pode ser importada: cada arquivo é copiado, decodificado inteiro e
   conferido (arquivo cortado ou corrompido é recusado, com o motivo) e entra
   como faixa. A música guarda a pasta de origem (`source`); a mesma pasta não
-  entra duas vezes. Rotas: `GET /api/player/browse?path=`,
+  entra duas vezes. Google Drive não existe: exige uma conta Google
+  autorizada para o Sona. Rotas: `GET /api/player/browse?path=`,
   `POST /api/player/roots` (`roots`), `POST /api/player/import` (`path`).
-- Google Drive (ADR 0010): login OAuth de "app instalado" (PKCE, retorno em
-  `http://127.0.0.1:<porta>/api/cloud/gdrive/callback`, `state` de uso único,
-  escopo `drive.readonly`). O usuário cadastra o ID e o segredo do cliente
-  (do Google Cloud dele) em Configurações → Biblioteca e nuvem. Credenciais,
-  login e desconexão só valem a partir do computador do servidor. Tokens em
-  `data/cloud/gdrive.json` (modo 0600 no Unix); nenhuma resposta da API leva
-  segredo ou token. O token de acesso é renovado sozinho (também no 401).
-  Importar uma pasta baixa os arquivos de áudio (2 a 64) para uma pasta
-  temporária, usa o mesmo núcleo da importação local (cópia, decodificação
-  inteira, partes dos marcadores) e apaga os temporários; a música guarda
-  `source = gdrive:<idDaPasta>` (sem duplicata). O download roda em segundo
-  plano; o estado (`baixando`, `conferindo`, `pronto`, `erro`, arquivos
-  feitos/total) é consultado em `GET /api/cloud/gdrive`. Rotas: `…/credentials`,
-  `…/start`, `…/callback`, `…/browse?path=` (`root` = Meu Drive), `…/import`
-  (`folder`, `name`), `…/disconnect`.
 - Mute geral (`master_mute`): silencia todas as faixas; atalho M.
 - Partes (`sections`): nome e tempo; até 64 por música, em ordem de tempo.
   Atalhos: Espaço toca/pausa, ← volta ao começo da parte (ou à anterior se

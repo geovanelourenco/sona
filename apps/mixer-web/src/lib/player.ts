@@ -81,7 +81,7 @@ const auth = (): Record<string, string> => {
   return t ? { Authorization: `Bearer ${t}` } : {};
 };
 
-export async function call<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
+async function call<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, {
     method,
     headers: { ...auth(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
