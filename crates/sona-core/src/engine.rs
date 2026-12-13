@@ -11,6 +11,7 @@ use crate::dynamics::{CompState, GateState, LimiterState};
 use crate::meters::Meters;
 use crate::plan::{Layout, Plan};
 use crate::smooth::Smoother;
+use crate::spectrum::{Analyzer, BANDS};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 
@@ -68,6 +69,8 @@ pub struct Engine {
     post: [Vec<f32>; 2],
     bus_buf: Vec<[Vec<f32>; 2]>,
     solo_buf: Vec<[Vec<f32>; 2]>,
+    /// Espectro do canal que a interface está olhando.
+    analyzer: Analyzer,
     /// Planos que não couberam na fila de retorno. Ver `swap_plan`.
     dropped_returns: u64,
 }
@@ -112,6 +115,7 @@ impl Engine {
             post: buf2(),
             bus_buf: (0..nb).map(|_| buf2()).collect(),
             solo_buf: (0..nb).map(|_| buf2()).collect(),
+            analyzer: Analyzer::new(layout.sample_rate, blk),
             dropped_returns: 0,
             layout,
         };
@@ -209,6 +213,7 @@ impl Engine {
         }
 
         // ── Canais ──
+        let watched = self.meters.watch.load(std::sync::atomic::Ordering::Relaxed);
         let read = |idx: usize, i: usize| -> f32 { inputs.get(idx).and_then(|s| s.get(off + i)).copied().unwrap_or(0.0) };
         for (c, p) in plan.channels.iter().enumerate() {
             let st = &mut self.ch[c];
@@ -220,10 +225,14 @@ impl Engine {
                 SourceMap::Stereo { left, right } => (true, left, right),
             };
             let mut peak = 0.0f32;
+            let tap = watched == c as u32;
             for i in 0..n {
                 let t = st.trim.next_value();
                 let mut l = read(il, i) * t;
                 let mut r = if stereo { read(ir, i) * t } else { l };
+                if tap {
+                    self.analyzer.tap_pre[i] = 0.5 * (l + r);
+                }
                 let g = st.gate.tick(&p.gate, l.abs().max(r.abs()));
                 l *= g;
                 r *= g;
@@ -236,6 +245,9 @@ impl Engine {
                 }
                 if !stereo {
                     r = l;
+                }
+                if tap {
+                    self.analyzer.tap_post[i] = 0.5 * (l + r);
                 }
                 let cg = st.comp.tick(&p.comp, l.abs().max(r.abs()));
                 l *= cg;
@@ -251,6 +263,17 @@ impl Engine {
             Meters::put(&self.meters.channel_peak[c], peak);
             Meters::put(&self.meters.channel_gr_db[c], st.comp.gr_db());
             Meters::put(&self.meters.channel_gate[c], st.gate.gain());
+            if tap && n > 0 {
+                let mut lv = [0.0f32; BANDS];
+                self.analyzer.pre.analyze(&self.analyzer.tap_pre[..n], &mut lv);
+                for (slot, v) in self.meters.spec_pre.iter().zip(lv) {
+                    Meters::put(slot, v);
+                }
+                self.analyzer.post.analyze(&self.analyzer.tap_post[..n], &mut lv);
+                for (slot, v) in self.meters.spec_post.iter().zip(lv) {
+                    Meters::put(slot, v);
+                }
+            }
 
             for b in 0..nb {
                 let s = &mut st.sends[b];

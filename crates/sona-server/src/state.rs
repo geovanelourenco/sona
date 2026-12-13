@@ -301,6 +301,7 @@ pub fn copy_channel(dst: &mut ChannelConfig, src: &ChannelConfig, mask: u16) {
     if mask & scope::NAME != 0 {
         dst.name = src.name.clone();
         dst.tags = src.tags.clone();
+        dst.color = src.color.clone();
     }
 }
 

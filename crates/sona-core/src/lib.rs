@@ -19,8 +19,9 @@ pub mod level;
 pub mod meters;
 pub mod plan;
 pub mod smooth;
+pub mod spectrum;
 
 pub use config::*;
 pub use engine::{Engine, EngineHandle};
-pub use meters::Meters;
+pub use meters::{Meters, NO_WATCH};
 pub use plan::{compile, Layout, Plan, Validation};

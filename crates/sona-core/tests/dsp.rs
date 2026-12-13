@@ -169,3 +169,43 @@ fn fonte_estereo_mantem_lados() {
     assert!(tone_amp(tail(&out[0], 0.5), 1500.0) < 1e-4);
     assert!((tone_amp(tail(&out[1], 0.5), 1500.0) - 0.5).abs() < 1e-3);
 }
+
+#[test]
+fn espectro_do_canal_vigiado_acende_a_faixa_do_tom() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let cfg = MixerConfig {
+        channels: vec![
+            ChannelConfig { sends: vec![send(0, 0.0)], ..mono("a", 0) },
+            ChannelConfig { sends: vec![send(0, 0.0)], ..mono("b", 1) },
+        ],
+        buses: vec![out_bus("PGM", BusKind::Broadcast, 0)],
+        ..Default::default()
+    };
+    let (mut e, h) = engine(&cfg, layout(2, 2));
+    h.meters.watch.store(1, Relaxed);
+    run(&mut e, &[sine(300.0, 0.5, 24_000), sine(2000.0, 0.5, 24_000)], 2, 24_000);
+    let best = |v: &[std::sync::atomic::AtomicU32]| {
+        let l: Vec<f32> = v.iter().map(Meters::take).collect();
+        l.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, x)| (i, *x)).unwrap()
+    };
+    let (i, x) = best(&h.meters.spec_pre);
+    let f = sona_core::spectrum::band_freq(i);
+    assert!((1800.0..2250.0).contains(&f), "pico em {f} Hz, esperado perto de 2 kHz (canal vigiado = 1)");
+    assert!(x > 0.2, "nível {x}");
+    let (j, _) = best(&h.meters.spec_post);
+    assert_eq!(i, j, "sem EQ, antes e depois coincidem");
+}
+
+#[test]
+fn cor_do_canal_so_aceita_hex() {
+    let l = layout(1, 2);
+    let mut cfg = MixerConfig { channels: vec![mono("a", 0)], ..Default::default() };
+    for ok in ["", "#a78bfa", "#FFFFFF"] {
+        cfg.channels[0].color = ok.into();
+        assert!(sona_core::plan::validate(&cfg, &l).is_ok(), "{ok:?} devia valer");
+    }
+    for bad in ["red", "#fff", "a78bfa", "#12345g", "#1234567"] {
+        cfg.channels[0].color = bad.into();
+        assert!(!sona_core::plan::validate(&cfg, &l).is_ok(), "{bad:?} devia falhar");
+    }
+}

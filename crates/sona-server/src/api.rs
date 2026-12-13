@@ -542,6 +542,9 @@ enum ClientMsg {
     SceneSong { name: String, song: Option<String> },
     #[serde(rename = "scene.scope")]
     SceneScope { name: String, bus: bool, index: usize, bits: u16 },
+    /// Qual canal o analisador de espectro vigia (`null`: nenhum).
+    #[serde(rename = "watch")]
+    Watch { channel: Option<usize> },
     #[serde(rename = "ping")]
     Ping,
 }
@@ -631,6 +634,12 @@ async fn session(app: Shared, socket: WebSocket, name: String, token: String) {
                 ClientMsg::SceneMove { name, delta } => store.move_scene(&name, delta),
                 ClientMsg::SceneSong { name, song } => store.set_scene_song(&name, song),
                 ClientMsg::SceneScope { name, bus, index, bits } => store.set_scene_scope(&name, bus, index, bits),
+                ClientMsg::Watch { channel } => {
+                    let n = store.mixer.channels.len();
+                    let v = channel.filter(|c| *c < n).map_or(sona_core::NO_WATCH, |c| c as u32);
+                    store.meters().watch.store(v, Relaxed);
+                    continue;
+                }
                 ClientMsg::Ping => {
                     reply(json!({"type": "pong"}));
                     continue;
@@ -668,7 +677,8 @@ pub fn spawn_meter_task(app: Shared) {
             // Pega a cada vez: o motor pode ter sido reconstruído.
             let meters = app.store.lock().unwrap().meters();
             if app.tx.receiver_count() == 0 {
-                // Ninguém olhando: zera os picos e segue (o áudio não para).
+                // Ninguém olhando: zera os picos e para o analisador (o áudio não para).
+                meters.watch.store(sona_core::NO_WATCH, Relaxed);
                 for m in &meters.channel_peak {
                     sona_core::Meters::take(m);
                 }
@@ -684,7 +694,17 @@ pub fn spawn_meter_task(app: Shared) {
             let gate: Vec<f64> = meters.channel_gate.iter().take(nc).map(|m| r(M::take(m))).collect();
             let bus: Vec<[f64; 2]> = meters.bus_peak.iter().take(nb).map(|[a, b]| [r(M::take(a)), r(M::take(b))]).collect();
             let lim: Vec<f64> = meters.bus_limit_db.iter().take(nb).map(|m| ((M::take(m) as f64) * 10.0).round() / 10.0).collect();
-            let _ = app.tx.send(json!({"type": "meters", "ch": ch, "gr": gr, "gate": gate, "bus": bus, "lim": lim}).to_string().into());
+            // Espectro só do canal vigiado: 32 faixas em dB (−100 a 0), antes e depois do EQ.
+            let watch = meters.watch.load(Relaxed);
+            let spec = (watch != sona_core::NO_WATCH).then(|| {
+                let db = |slots: &[std::sync::atomic::AtomicU32]| -> Vec<f64> {
+                    slots.iter().map(|m| (M::take(m) as f64).max(1e-5).log10().mul_add(20.0, 0.0).clamp(-100.0, 0.0).round()).collect()
+                };
+                json!({"ch": watch, "pre": db(&meters.spec_pre), "post": db(&meters.spec_post)})
+            });
+            let _ = app
+                .tx
+                .send(json!({"type": "meters", "ch": ch, "gr": gr, "gate": gate, "bus": bus, "lim": lim, "spec": spec}).to_string().into());
             if n.is_multiple_of(20) {
                 let _ = app.tx.send(json!({"type": "engine", "engine": app.engine_status()}).to_string().into());
             }

@@ -126,6 +126,11 @@ impl Plan {
     }
 }
 
+/// `#rrggbb`.
+pub fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Verifica a configuração sem montar o plano.
 pub fn validate(cfg: &MixerConfig, layout: &Layout) -> Validation {
     let mut v = Validation::default();
@@ -137,6 +142,9 @@ pub fn validate(cfg: &MixerConfig, layout: &Layout) -> Validation {
         v.err("too_many_buses", "/buses", format!("Limite de {} buses.", layout.max_buses));
     }
     for (i, ch) in cfg.channels.iter().enumerate() {
+        if !ch.color.is_empty() && !is_hex_color(&ch.color) {
+            v.err("bad_color", format!("/channels/{i}/color"), "Cor inválida: use #rrggbb ou deixe vazio para herdar da tag.");
+        }
         for input in ch.source.inputs() {
             if input >= layout.inputs {
                 v.err("input_out_of_range", format!("/channels/{i}/source"), format!("Entrada {input} não existe."));

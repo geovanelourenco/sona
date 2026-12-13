@@ -13,8 +13,16 @@ pub struct Meters {
     pub channel_gate: Vec<AtomicU32>,
     pub bus_peak: Vec<[AtomicU32; 2]>,
     pub bus_limit_db: Vec<AtomicU32>,
+    /// Canal que a interface está olhando no analisador de espectro (`NO_WATCH` = nenhum).
+    pub watch: AtomicU32,
+    /// Espectro do canal vigiado, antes e depois do EQ (RMS por faixa; ver `spectrum`).
+    pub spec_pre: Vec<AtomicU32>,
+    pub spec_post: Vec<AtomicU32>,
     pub blocks: AtomicU64,
 }
+
+/// Valor de `Meters::watch` quando nenhum canal é analisado.
+pub const NO_WATCH: u32 = u32::MAX;
 
 fn zeros(n: usize) -> Vec<AtomicU32> {
     (0..n).map(|_| AtomicU32::new(0)).collect()
@@ -28,6 +36,9 @@ impl Meters {
             channel_gate: zeros(channels),
             bus_peak: (0..buses).map(|_| [AtomicU32::new(0), AtomicU32::new(0)]).collect(),
             bus_limit_db: zeros(buses),
+            watch: AtomicU32::new(NO_WATCH),
+            spec_pre: zeros(crate::spectrum::BANDS),
+            spec_post: zeros(crate::spectrum::BANDS),
             blocks: AtomicU64::new(0),
         }
     }

@@ -68,6 +68,15 @@ fn process_nao_aloca_nem_com_plano_novo() {
     });
     assert_eq!(n, 0, "process alocou {n} vezes");
 
+    // Com o analisador de espectro ligado num canal, também não aloca.
+    h.meters.watch.store(3, std::sync::atomic::Ordering::Relaxed);
+    let n = counted(|| {
+        for _ in 0..200 {
+            e.process(&ins, &mut outs, BLOCK);
+        }
+    });
+    assert_eq!(n, 0, "process com espectro alocou {n} vezes");
+
     // Plano novo: o motor troca e devolve o antigo pela fila, sem liberar.
     let mut cfg2 = cfg.clone();
     cfg2.channels[0].fader_db = -10.0;

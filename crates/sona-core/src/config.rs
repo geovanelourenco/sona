@@ -131,6 +131,8 @@ pub struct ChannelConfig {
     pub name: String,
     /// Etiquetas livres ("Vocal", "Banda"…) para achar e filtrar canais.
     pub tags: Vec<String>,
+    /// Cor própria do canal (`#rrggbb`). Vazia: usa a cor da primeira tag.
+    pub color: String,
     pub source: SourceMap,
     pub trim_db: f32,
     pub polarity_invert: bool,
@@ -158,6 +160,7 @@ impl Default for ChannelConfig {
         ChannelConfig {
             name: String::new(),
             tags: Vec::new(),
+            color: String::new(),
             source: SourceMap::None,
             trim_db: 0.0,
             polarity_invert: false,
