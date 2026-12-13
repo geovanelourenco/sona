@@ -40,6 +40,39 @@ faixa) e até 6 tags livres ("Vocal", "Banda"). A faixa mostra a primeira tag;
 a mesa filtra os canais por tag. Cor da tag é fixa pelo texto. Cenas guardam
 nome e tags junto com o mix.
 
+Cada canal também tem **cor** (`color`, `#rrggbb`). Vazia, vale a cor da
+primeira tag; sem tag, neutra. O servidor recusa qualquer outro formato
+(`bad_color`). Cenas levam a cor junto com nome e tags (escopo "Nome e tags").
+
+## 2d. Mesa: detalhes do canal, lista de canais e faixas
+
+Layout da mesa (1366×768 como referência): [lista de canais] [faixas]
+[gaveta de saídas] [detalhes do canal].
+
+- **Detalhes à direita:** painel fixo de 400 px, abre ao selecionar uma faixa e
+  não cobre as outras. Abas: Equalizador (curva + espectro ao vivo), Dinâmica
+  (gate e compressor com redução ao vivo e curva de transferência), Envios,
+  Entrada (nome, fonte, tags, cor, ganho, polaridade), Segurança e Plug-ins.
+  Setas ← → trocam de canal e Esc fecha (fora de campos de texto).
+- **Conflito com a gaveta de saídas:** os dois não cabem juntos em 1366 px.
+  Abrir o detalhe recolhe a gaveta (sem mudar a preferência salva); abrir a
+  gaveta fecha o detalhe.
+- **Lista de canais** (240 px, retrátil, aberta por padrão só em janelas de
+  1500 px ou mais): busca por nome, número ou tag, olho para esconder o canal
+  da mesa (ele continua soando) e "Mostrar todos". Preferências ficam no
+  navegador (`sona.mesa`).
+- **Faixas:** largura Estreita (58 px), Padrão (78) ou Larga (104); barra e
+  nome na cor do canal; mini-curva de EQ; fonte trocável na própria faixa;
+  chips de envio (liga/desliga cada envio). Mini-curva e chips somem em janela
+  com menos de 700 px de altura, para o fader não ficar curto.
+- **Seleção múltipla:** Ctrl ou Shift (faixa ou lista). A barra aplica Mutar,
+  Tirar mute e Restaurar EQ (com confirmação) a todos os selecionados.
+- **Espectro (RTA):** 32 faixas de terço de oitava (25 Hz a 16 kHz) de **um
+  canal por vez**, o que está com a aba Equalizador aberta. Cinza: entrada do
+  canal (depois do ganho); colorido: depois do EQ e antes do compressor. Fica
+  desligado (custo zero) quando ninguém olha. Com dois navegadores abertos, o
+  último a pedir vence e o outro mostra o espectro vazio.
+
 ## 2c. Cenas, escopo e Recall Safe
 
 Cena = cópia do mix com ordem (número = posição) e, opcionalmente, uma música
@@ -184,10 +217,11 @@ Cliente → servidor:
 |---|---|
 | `patch` | `path` (JSON Pointer), `value` (merge patch) |
 | `scene.save` / `scene.recall` / `scene.delete` | `name` |
+| `watch` | `channel` (índice ou `null`): canal que o analisador de espectro vigia |
 | `ping` | — |
 
 Servidor → cliente: `hello` (sessão, nome, estado, motor, player), `state`
-(estado inteiro + `rev` + `by`), `meters` (`ch`, `gr`, `gate`, `bus`, `lim`),
+(estado inteiro + `rev` + `by`), `meters` (`ch`, `gr` em dB positivo, `gate`, `bus`, `lim`, `spec`: `{ch, pre, post}` em dB, 32 faixas, ou `null`),
 `engine`, `player` (biblioteca e transporte), `player.tick` (posição e pico por
 faixa, 10 Hz enquanto toca), `error` (`message`, `issues`), `revoked` (sessão
 encerrada), `pong`.

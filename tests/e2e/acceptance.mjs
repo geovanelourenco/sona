@@ -178,6 +178,27 @@ await check('FR-06', 'dois navegadores veem o mesmo estado', async () => {
   b.ws.close();
 });
 
+await check('FR-06', 'espectro do canal vigiado chega nos medidores e a cor do canal é validada', async () => {
+  const a = await client(admin);
+  // Sem vigiar, os medidores não trazem espectro.
+  await a.until((m) => m.type === 'meters', 3000);
+  assert.equal(a.meters.spec, null);
+  a.send({ type: 'watch', channel: 3 });
+  const m = await a.until((x) => x.type === 'meters' && x.spec && x.spec.ch === 3, 3000);
+  assert.equal(m.spec.pre.length, 32);
+  assert.equal(m.spec.post.length, 32);
+  a.send({ type: 'watch', channel: null });
+  await a.until((x) => x.type === 'meters' && x.spec === null, 3000);
+  // Cor: aceita #rrggbb, recusa o resto.
+  a.send({ type: 'patch', path: '/channels/4', value: { color: '#a78bfa' } });
+  await a.until((x) => x.type === 'state' && x.state.mixer.channels[4].color === '#a78bfa');
+  a.send({ type: 'patch', path: '/channels/4', value: { color: 'vermelho' } });
+  await a.until((x) => x.type === 'error');
+  assert.equal(a.state.mixer.channels[4].color, '#a78bfa');
+  a.send({ type: 'patch', path: '/channels/4', value: { color: '' } });
+  a.ws.close();
+});
+
 await check('FR-06', 'sem nenhum navegador, o áudio continua', async () => {
   let h1;
   for (let i = 0; i < 20; i++) {
