@@ -1,16 +1,23 @@
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { meterData, onFrame } from '../lib/meters';
 import { useMixer } from '../lib/store';
 import { BusStrip } from './BusStrip';
 import { cx } from './kit';
 
-const KEY = 'sona.outDrawer';
-const read = () => {
+export const OUT_DRAWER_KEY = 'sona.outDrawer';
+export const readOutDrawer = () => {
   try {
-    return localStorage.getItem(KEY) === '1';
+    return localStorage.getItem(OUT_DRAWER_KEY) === '1';
   } catch {
     return false;
+  }
+};
+export const saveOutDrawer = (v: boolean) => {
+  try {
+    localStorage.setItem(OUT_DRAWER_KEY, v ? '1' : '0');
+  } catch {
+    /* sem armazenamento: vale até recarregar */
   }
 };
 
@@ -41,17 +48,8 @@ function PeekMeters({ count }: { count: number }) {
 }
 
 /** Saídas da mesa numa gaveta à direita: aberta mostra os buses; fechada, só "no ar" e medidores. */
-export function OutputsDrawer({ layer, setLayer }: { layer: number | null; setLayer: (l: number | null) => void }) {
+export function OutputsDrawer({ layer, setLayer, open, onToggle: toggle }: { layer: number | null; setLayer: (l: number | null) => void; open: boolean; onToggle: (v: boolean) => void }) {
   const st = useMixer((s) => s.state)!;
-  const [open, setOpen] = useState(read);
-  const toggle = (v: boolean) => {
-    setOpen(v);
-    try {
-      localStorage.setItem(KEY, v ? '1' : '0');
-    } catch {
-      /* sem armazenamento: vale até recarregar */
-    }
-  };
   const buses = st.mixer.buses;
   const live = buses.some((b) => b.kind === 'broadcast' && b.enabled && !b.mute && b.outputs.length > 0);
 

@@ -7,11 +7,13 @@ export const meterData = {
   gate: [] as number[],
   bus: [] as [number, number][],
   lim: [] as number[],
+  /** Espectro do canal vigiado (32 faixas em dB, antes e depois do EQ). */
+  spec: null as { ch: number; pre: number[]; post: number[] } | null,
   at: 0,
 };
 
-export function setMeters(m: Omit<typeof meterData, 'at'>) {
-  Object.assign(meterData, m, { at: performance.now() });
+export function setMeters(m: Omit<typeof meterData, 'at' | 'spec'> & { spec?: typeof meterData.spec }) {
+  Object.assign(meterData, m, { spec: m.spec ?? null, at: performance.now() });
 }
 
 type Tick = (now: number) => void;

@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { meterData, onFrame } from '../lib/meters';
 import { responseDb } from '../lib/eq';
 import { fmtFreq } from '../lib/level';
 import type { EqConfig } from '../lib/types';
@@ -13,8 +14,49 @@ const fx = (px: number) => FMIN * Math.pow(FMAX / FMIN, Math.min(1, Math.max(0, 
 const y = (db: number) => H / 2 - (db / DB) * (H / 2 - 8);
 const dy = (py: number) => ((H / 2 - py) / (H / 2 - 8)) * DB;
 
-/** Curva do EQ com pontos arrastáveis (x = frequência, y = ganho, roda = Q). */
-export function EqCurve({ eq, sampleRate, disabled, onBand }: { eq: EqConfig; sampleRate: number; disabled?: boolean; onBand: (i: number, change: Partial<EqConfig['bands'][0]>) => void }) {
+// Espectro: 32 faixas de terço de oitava de 25 Hz a 16 kHz (espelho de sona-core/src/spectrum.rs).
+const SPEC_BANDS = 32;
+const specFreq = (i: number) => 25 * Math.pow(16000 / 25, i / (SPEC_BANDS - 1));
+const SPEC_TOP = -12; // dB no topo do desenho
+const SPEC_FLOOR = -84; // dB no pé
+const specY = (db: number) => H - Math.max(0, Math.min(1, (db - SPEC_FLOOR) / (SPEC_TOP - SPEC_FLOOR))) * (H - 14);
+
+function specPath(levels: number[]): string {
+  const pts = levels.map((db, i) => `${x(specFreq(i)).toFixed(1)},${specY(db).toFixed(1)}`);
+  return `M${x(specFreq(0)).toFixed(1)},${H} L${pts.join(' L')} L${x(specFreq(SPEC_BANDS - 1)).toFixed(1)},${H} Z`;
+}
+
+/** Espectro ao vivo do canal `index` atrás da curva: cinza = entrada, cor = depois do EQ. */
+function Spectrum({ index, color }: { index: number; color: string }) {
+  const pre = useRef<SVGPathElement>(null);
+  const post = useRef<SVGPathElement>(null);
+  useEffect(() => {
+    const a = new Array<number>(SPEC_BANDS).fill(-100);
+    const b = new Array<number>(SPEC_BANDS).fill(-100);
+    return onFrame(() => {
+      const sp = meterData.spec;
+      const fresh = sp && sp.ch === index;
+      for (let i = 0; i < SPEC_BANDS; i++) {
+        // Sobe na hora, desce devagar: leitura estável.
+        const tp = fresh ? sp.pre[i] ?? -100 : -100;
+        const tq = fresh ? sp.post[i] ?? -100 : -100;
+        a[i] = tp > a[i] ? tp : Math.max(tp, a[i] - 1.2);
+        b[i] = tq > b[i] ? tq : Math.max(tq, b[i] - 1.2);
+      }
+      pre.current?.setAttribute('d', specPath(a));
+      post.current?.setAttribute('d', specPath(b));
+    });
+  }, [index]);
+  return (
+    <g pointerEvents="none" aria-hidden>
+      <path ref={pre} fill="var(--color-muted)" opacity="0.28" />
+      <path ref={post} fill={color} opacity="0.22" />
+    </g>
+  );
+}
+
+/** Curva do EQ com pontos arrastáveis (x = frequência, y = ganho, roda = Q). Com `spectrum`, mostra o espectro ao vivo. */
+export function EqCurve({ eq, sampleRate, disabled, onBand, spectrum }: { eq: EqConfig; sampleRate: number; disabled?: boolean; onBand: (i: number, change: Partial<EqConfig['bands'][0]>) => void; spectrum?: { index: number; color: string } }) {
   const svg = useRef<SVGSVGElement>(null);
   const dragging = useRef<number | null>(null);
   const pts: string[] = [];
@@ -41,6 +83,7 @@ export function EqCurve({ eq, sampleRate, disabled, onBand }: { eq: EqConfig; sa
       }}
       onPointerUp={() => (dragging.current = null)}
     >
+      {spectrum && <Spectrum index={spectrum.index} color={spectrum.color} />}
       {[100, 1000, 10000].map((f) => (
         <g key={f}>
           <line x1={x(f)} x2={x(f)} y1={0} y2={H} style={{ stroke: 'var(--color-surface)' }} />

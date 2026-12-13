@@ -14,6 +14,8 @@ export interface ChannelConfig {
   name: string;
   /** Etiquetas livres ("Vocal", "Banda"…). */
   tags?: string[];
+  /** Cor própria (#rrggbb). Vazia: vale a cor da primeira tag. */
+  color?: string;
   source: SourceMap;
   trim_db: number;
   polarity_invert: boolean;

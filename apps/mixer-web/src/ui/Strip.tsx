@@ -9,6 +9,10 @@ import { cx, Toggle } from './kit';
 import { TagChip } from './Tag';
 import { useEffect, useRef } from 'react';
 import { onFrame } from '../lib/meters';
+import { channelColor } from '../lib/channelColor';
+import { STRIP_WIDTHS, type StripWidth } from '../lib/mesaPrefs';
+import { MiniEq } from './MiniEq';
+import { SourceSelect } from './SourceSelect';
 
 export function sourceLabel(ch: ChannelConfig, st: ServerState): { text: string; missing: boolean } {
   const ports = st.io.inputs;
@@ -40,7 +44,8 @@ function DynLights({ index, ch }: { index: number; ch: ChannelConfig }) {
         const gate = meterData.gate[index] ?? 1;
         const gr = meterData.gr[index] ?? 0;
         if (g.current) g.current.dataset.on = String(ch.gate.enabled && gate < 0.5);
-        if (c.current) c.current.dataset.on = String(ch.comp.enabled && gr < -1);
+        // O servidor manda a redução em dB como valor positivo.
+        if (c.current) c.current.dataset.on = String(ch.comp.enabled && Math.abs(gr) > 1);
       }),
     [index, ch.gate.enabled, ch.comp.enabled],
   );
@@ -54,13 +59,18 @@ function DynLights({ index, ch }: { index: number; ch: ChannelConfig }) {
   );
 }
 
-export function Strip({ index, ch, layer, selected, onSelect }: { index: number; ch: ChannelConfig; layer: number | null; selected: boolean; onSelect: () => void }) {
+export function Strip({ index, ch, layer, selected, multi, width, onSelect }: { index: number; ch: ChannelConfig; layer: number | null; selected: boolean; multi: boolean; width: StripWidth; onSelect: (e: { ctrl: boolean; shift: boolean }) => void }) {
   const st = useMixer((s) => s.state)!;
   const patch = useMixer((s) => s.patch);
   const myMonitor = useMixer((s) => s.myMonitor);
   const [editing, setEditing] = useState(false);
   const src = sourceLabel(ch, st);
   const pick = useMemo(() => () => meterData.ch[index] ?? 0, [index]);
+  const color = channelColor(ch);
+  const hasColor = !!ch.color || !!ch.tags?.length;
+  const px = STRIP_WIDTHS.find((w) => w.id === width)!.px;
+  const narrow = width === 'estreita';
+  const sampleRate = useMixer((s) => s.engine?.sample_rate) || 48000;
 
   const bus = layer === null ? null : st.mixer.buses[layer];
   const send = layer === null ? undefined : ch.sends.find((s) => s.bus === layer);
@@ -70,12 +80,16 @@ export function Strip({ index, ch, layer, selected, onSelect }: { index: number;
 
   return (
     <div
-      className={cx('flex w-[78px] shrink-0 flex-col items-center gap-1.5 rounded-xl border px-1.5 pb-2 pt-1.5 transition-colors', selected ? 'lm-selected border-transparent' : 'border-line/60 bg-panel/70 hover:border-line')}
+      style={{ width: px }}
+      data-strip={index}
+      className={cx('relative flex shrink-0 flex-col items-center gap-1.5 overflow-hidden rounded-xl border px-1.5 pb-2 pt-2 transition-colors', selected ? 'lm-selected border-transparent' : multi ? 'border-cyan/70 bg-cyan/10' : 'border-line/60 bg-panel/70 hover:border-line')}
+      aria-selected={selected || multi}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button,input,[role=slider]')) return;
-        onSelect();
+        if ((e.target as HTMLElement).closest('button,input,select,[role=slider]')) return;
+        onSelect({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
       }}
     >
+      <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: color }} aria-hidden />
       <div className="flex h-9 w-full flex-col items-center justify-center" onDoubleClick={() => setEditing(true)}>
         <span className="font-mono text-[10px] text-muted">{index + 1}</span>
         {editing ? (
@@ -93,20 +107,33 @@ export function Strip({ index, ch, layer, selected, onSelect }: { index: number;
             }}
           />
         ) : (
-          <button type="button" onClick={onSelect} className="w-full truncate text-[12px] font-bold text-hi" title={`${ch.name} — duplo clique para renomear`}>
+          <button type="button" onClick={(e) => onSelect({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })} className="w-full truncate text-[12px] font-bold text-hi" style={hasColor ? { color } : undefined} title={`${ch.name} — duplo clique para renomear`}>
             {ch.name}
           </button>
         )}
       </div>
-      <div className="flex h-4 w-full justify-center overflow-hidden" title={(ch.tags ?? []).join(', ')}>
-        {ch.tags?.[0] && <TagChip tag={ch.tags[0]} small />}
-        {(ch.tags?.length ?? 0) > 1 && <span className="ml-0.5 text-[9.5px] text-muted">+{ch.tags!.length - 1}</span>}
-      </div>
-      <span className={cx('w-full truncate text-center font-mono text-[9.5px]', src.missing ? 'text-warn-light' : 'text-muted')} title={src.text}>
-        {src.missing ? '⚠ ' : ''}
-        {src.text}
-      </span>
+      {!narrow && (
+        <div className="flex h-4 w-full justify-center overflow-hidden" title={(ch.tags ?? []).join(', ')}>
+          {ch.tags?.[0] && <TagChip tag={ch.tags[0]} small />}
+          {(ch.tags?.length ?? 0) > 1 && <span className="ml-0.5 text-[9.5px] text-muted">+{ch.tags!.length - 1}</span>}
+        </div>
+      )}
+      {narrow ? (
+        <span className={cx('w-full truncate text-center font-mono text-[9px]', src.missing ? 'text-warn-light' : 'text-muted')} title={src.text}>
+          {src.missing ? '⚠ ' : ''}
+          {src.text}
+        </span>
+      ) : (
+        <div className={cx('w-full', src.missing && 'ring-1 ring-warn/60 rounded-md')} title={src.text}>
+          <SourceSelect ch={ch} index={index} label={`Fonte de ${ch.name}`} className="!h-5 w-full !px-0.5 !text-[9.5px] font-mono" />
+        </div>
+      )}
       <DynLights index={index} ch={ch} />
+      {!narrow && (
+        <div className="w-full [@media(max-height:700px)]:hidden">
+          <MiniEq eq={ch.eq} sampleRate={sampleRate} color={color} />
+        </div>
+      )}
 
       <input
         type="range"
@@ -123,6 +150,27 @@ export function Strip({ index, ch, layer, selected, onSelect }: { index: number;
         className="h-1 w-full cursor-pointer accent-cyan"
         title={ch.pan === 0 ? 'Centro' : ch.pan < 0 ? `E ${Math.round(-ch.pan * 100)}` : `D ${Math.round(ch.pan * 100)}`}
       />
+
+      {!narrow && layer === null && st.mixer.buses.length > 0 && (
+        <div className="flex w-full flex-wrap justify-center gap-0.5 [@media(max-height:700px)]:hidden" role="group" aria-label={`Envios de ${ch.name}`}>
+          {st.mixer.buses.map((b, i) => {
+            const sd = ch.sends.find((x) => x.bus === i);
+            const on = !!sd?.enabled && sd.level_db > -90;
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={on}
+                title={`Envio para ${b.name}: ${on ? `${fmtDb(sd!.level_db)} dB` : 'desligado'} (clique liga ou desliga)`}
+                onClick={() => patch(`/channels/${index}`, { sends: withSend(ch, i, { enabled: !on, level_db: !on && (sd?.level_db ?? OFF_DB) <= -90 ? 0 : (sd?.level_db ?? OFF_DB) }) })}
+                className={cx('h-4 min-w-4 rounded-[4px] border px-0.5 font-mono text-[8.5px] font-bold', on ? 'border-accent/60 bg-accent/20 text-accent-text' : 'border-line text-line hover:text-muted')}
+              >
+                {(b.name.trim().charAt(0).toUpperCase() + (b.name.match(/\d+$/)?.[0] ?? '')) || i + 1}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {bus ? (
         <Toggle
