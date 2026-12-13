@@ -80,7 +80,7 @@ export function Routing() {
             <tbody>
               {st.mixer.channels.map((ch, c) => (
                 <tr key={c} className="hover:bg-surface/40">
-                  <td className="sticky left-0 bg-panel-2 px-2 py-1 font-semibold text-hi">
+                  <td className="sticky left-0 whitespace-nowrap bg-panel-2 px-2 py-1 font-semibold text-hi">
                     <span className="mr-1.5 font-mono text-[10px] text-muted">{c + 1}</span>
                     {ch.name}
                   </td>
