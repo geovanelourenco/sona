@@ -489,6 +489,31 @@ await check('FR-08', 'bridge: ouvir o que chega numa saída deste computador, se
   await waitFor((s) => s.state === 'conectado' && s.monitor_device === null, 15000);
 });
 
+await check('FR-08', 'bridge com mais de um sinal: o extra ocupa outra vaga, aparece na mesa pelo nome e envia áudio ao servidor', async () => {
+  const set = (body) => fetch(`http://127.0.0.1:${BRIDGE_PORT}/api/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  await set({ lines: [{ name: 'Mídia', send: { device: 'sim', channels: 2 }, receive: { device: 'sim', channels: 2 } }] });
+  const st = await waitFor((s) => s.state === 'conectado' && s.lines.length === 1 && s.lines[0].state === 'conectado', 20000);
+  assert.notEqual(st.lines[0].slot, st.slot, 'o sinal extra usa outra vaga de rede');
+  const h = await (await fetch(`${base}/api/state`, { headers: { Authorization: `Bearer ${admin}` } })).json();
+  const port = h.io.inputs[96 + 2 * st.lines[0].slot];
+  assert.equal(port.name, 'Mídia L');
+  assert.equal(port.connected, true);
+  assert.equal(h.io.inputs[96].name, 'OBS L', 'o primeiro sinal continua igual');
+  // O áudio do extra chega ao servidor (medidor do tom simulado no canal de rede).
+  let peak = 0;
+  for (let i = 0; i < 12; i++) {
+    await sleep(250);
+    peak = Math.max(peak, (await bridgeStatus()).lines[0].send_peak);
+  }
+  assert.ok(peak > 0.4 && peak < 0.6, `nível enviado pelo sinal extra ${peak}`);
+  // Tirar o sinal libera a vaga; o primeiro segue ligado.
+  await set({ lines: [] });
+  await waitFor((s) => s.state === 'conectado' && s.lines.length === 0, 15000);
+  await sleep(1500);
+  const h2 = await (await fetch(`${base}/api/state`, { headers: { Authorization: `Bearer ${admin}` } })).json();
+  assert.equal(h2.io.inputs[96 + 2 * st.lines[0].slot].connected, false, 'vaga do sinal extra liberada');
+});
+
 await check('FR-12', 'bridge acha o servidor na rede sem digitar IP (mDNS)', async () => {
   const j = await (await fetch(`http://127.0.0.1:${BRIDGE_PORT}/api/discover`)).json();
   const me = j.servers.find((s) => s.address.endsWith(`:${PORT}`));

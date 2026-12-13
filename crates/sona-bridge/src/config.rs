@@ -28,6 +28,20 @@ impl Default for Monitor {
     }
 }
 
+/// Sinal extra: mais um par estéreo de envio e/ou de recepção, numa vaga de
+/// rede própria. O primeiro sinal é o próprio bridge (`send`/`receive`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Line {
+    /// Nome no console (vira o canal da mesa). Vazio: "<bridge> <n>".
+    pub name: String,
+    pub send: Option<Endpoint>,
+    pub receive: Option<Endpoint>,
+}
+
+/// Máximo de sinais extras (o servidor tem 8 vagas de rede para todos os bridges).
+pub const MAX_LINES: usize = 7;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BridgeConfig {
@@ -46,6 +60,8 @@ pub struct BridgeConfig {
     pub receive: Option<Endpoint>,
     /// Escuta ligada (None = desligada).
     pub monitor: Option<Monitor>,
+    /// Sinais extras, além do primeiro (cada um ocupa uma vaga de rede).
+    pub lines: Vec<Line>,
     /// Desvio do relógio dos aparelhos simulados, em ppm (testes de deriva).
     pub sim_ppm: f64,
 }
@@ -60,6 +76,7 @@ impl Default for BridgeConfig {
             send: None,
             receive: None,
             monitor: None,
+            lines: Vec::new(),
             sim_ppm: 0.0,
         }
     }
@@ -79,6 +96,15 @@ impl BridgeConfig {
         std::fs::rename(tmp, path)
     }
 
+    /// Nome de um sinal extra no console: o dado, ou "<bridge> <n>" (n a partir de 2).
+    pub fn line_name(&self, i: usize) -> String {
+        let l = self.lines.get(i);
+        match l.map(|l| l.name.trim()).filter(|n| !n.is_empty()) {
+            Some(n) => n.chars().take(32).collect(),
+            None => format!("{} {}", self.name, i + 2).chars().take(32).collect(),
+        }
+    }
+
     /// "host:porta" sem esquema; porta 7340 se faltar.
     pub fn server_addr(&self) -> String {
         let s = self.server.trim().trim_start_matches("http://").trim_end_matches('/');
@@ -87,5 +113,25 @@ impl BridgeConfig {
         } else {
             format!("{s}:7340")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_antiga_sem_sinais_extras_abre() {
+        let c: BridgeConfig = serde_json::from_str(r#"{"name":"OBS","send":{"device":"sim","channels":2}}"#).unwrap();
+        assert!(c.lines.is_empty());
+        assert_eq!(c.name, "OBS");
+    }
+
+    #[test]
+    fn nome_do_sinal_extra() {
+        let mut c = BridgeConfig { name: "OBS".into(), ..Default::default() };
+        c.lines = vec![Line { name: "  Mic ".into(), ..Default::default() }, Line::default()];
+        assert_eq!(c.line_name(0), "Mic");
+        assert_eq!(c.line_name(1), "OBS 3");
     }
 }

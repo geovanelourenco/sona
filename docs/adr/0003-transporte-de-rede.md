@@ -19,6 +19,12 @@
   Detalhe do formato: `crates/sona-net/src/lib.rs`.
 - **Bidirecional:** cada bridge manda um par estéreo (vaga de rede, entrada) e
   recebe um par estéreo (vaga de rede, saída) ao mesmo tempo.
+- **Vários sinais (2026-12-13):** um bridge pode abrir mais de uma sessão, uma
+  por sinal extra (`lines` em `bridge.json`), cada uma com nome próprio e,
+  portanto, vaga própria. O protocolo não mudou. Limite: as 8 vagas do servidor,
+  divididas entre todos os bridges. Escolher dentro do bridge o que cada sinal
+  recebe (outro bus, canal específico) ficou para depois: bus já é possível em
+  Roteamento; canal específico pede uma saída direta no motor.
 - **Vaga fixa por nome:** `data/bridges.json` guarda nome → vaga; o bridge
   "OBS" volta sempre para a mesma vaga e o roteamento não muda.
 - **Endereço aprendido:** o servidor aprende o endereço do bridge do primeiro

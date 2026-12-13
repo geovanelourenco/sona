@@ -2,7 +2,7 @@
 //! reconexão automática.
 
 use crate::audio::{self, Levels};
-use crate::config::BridgeConfig;
+use crate::config::{BridgeConfig, Endpoint, MAX_LINES};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sona_net::{net_queue, Header, Key, FRAMES, KIND_ALIVE, KIND_AUDIO, MAX_PACKET};
@@ -12,8 +12,26 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Estado de um sinal extra (o primeiro sinal usa os campos de [`Status`]).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct LineStatus {
+    pub name: String,
+    /// Como `Status::state`.
+    pub state: String,
+    pub message: String,
+    pub slot: Option<usize>,
+    pub send_error: Option<String>,
+    pub receive_error: Option<String>,
+    pub send_peak: f32,
+    pub recv_peak: f32,
+    pub lost_in: u64,
+    pub latency_ms: f64,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Status {
+    /// Sinais extras, na ordem de `BridgeConfig::lines`.
+    pub lines: Vec<LineStatus>,
     /// "parado", "conectando", "conectado", "senha", "erro".
     pub state: String,
     pub message: String,
@@ -122,9 +140,14 @@ impl Bridge {
     /// Roda para sempre (numa thread própria): conecta, mantém e reconecta.
     pub fn run(self: &Arc<Self>) {
         let mut backoff = Duration::from_millis(500);
+        let mut spawned: Option<u64> = None;
         while !self.stop.load(Relaxed) {
             let generation = self.restart.load(Relaxed);
             let cfg = self.config.lock().unwrap().clone();
+            if spawned != Some(generation) {
+                spawned = Some(generation);
+                self.spawn_lines(&cfg, generation);
+            }
             {
                 let mut s = self.status.lock().unwrap();
                 s.server = cfg.server.clone();
@@ -142,7 +165,7 @@ impl Bridge {
                 continue;
             }
             self.set_state("conectando", format!("Conectando a {}…", cfg.server));
-            match self.session(&cfg, generation) {
+            match self.session(&cfg, 0, generation) {
                 Ok(()) => backoff = Duration::from_millis(500),
                 Err(SessionEnd::Unauthorized(m)) => {
                     // Token revogado (senha trocada): pede a senha de novo.
@@ -165,6 +188,63 @@ impl Bridge {
         self.set_state("parado", "Bridge parado.");
     }
 
+    /// Liga os sinais extras da configuração (um por vaga de rede), cada um numa
+    /// thread que vive até a configuração mudar.
+    fn spawn_lines(self: &Arc<Self>, cfg: &BridgeConfig, generation: u64) {
+        let n = cfg.lines.len().min(MAX_LINES);
+        self.status.lock().unwrap().lines =
+            (0..n).map(|i| LineStatus { name: cfg.line_name(i), state: "conectando".into(), ..Default::default() }).collect();
+        for i in 0..n {
+            let me = self.clone();
+            let _ = std::thread::Builder::new().name(format!("bridge-sinal-{}", i + 2)).spawn(move || me.line_loop(i + 1, generation));
+        }
+    }
+
+    fn set_line(&self, idx: usize, f: impl FnOnce(&mut LineStatus)) {
+        if let Some(l) = self.status.lock().unwrap().lines.get_mut(idx - 1) {
+            f(l);
+        }
+    }
+
+    /// Mantém um sinal extra conectado enquanto a configuração não muda.
+    fn line_loop(self: &Arc<Self>, idx: usize, generation: u64) {
+        let mut backoff = Duration::from_millis(500);
+        while !self.stop.load(Relaxed) && self.restart.load(Relaxed) == generation {
+            let cfg = self.config.lock().unwrap().clone();
+            if cfg.server.trim().is_empty() || cfg.token.is_empty() {
+                self.set_line(idx, |l| {
+                    l.state = "parado".into();
+                    l.message = "Entre no servidor para ligar este sinal.".into();
+                });
+                self.wait_change(generation, Duration::from_secs(3600));
+                continue;
+            }
+            self.set_line(idx, |l| {
+                l.state = "conectando".into();
+                l.message = format!("Conectando a {}…", cfg.server);
+            });
+            match self.session(&cfg, idx, generation) {
+                Ok(()) => backoff = Duration::from_millis(500),
+                Err(SessionEnd::Unauthorized(m)) => {
+                    // O primeiro sinal limpa o token e pede a senha; aqui só espera.
+                    self.set_line(idx, |l| {
+                        l.state = "senha".into();
+                        l.message = m;
+                    });
+                    self.wait_change(generation, Duration::from_secs(3600));
+                }
+                Err(SessionEnd::Failed(m)) => {
+                    self.set_line(idx, |l| {
+                        l.state = "erro".into();
+                        l.message = m;
+                    });
+                    self.wait_change(generation, backoff);
+                    backoff = (backoff * 2).min(Duration::from_secs(5));
+                }
+            }
+        }
+    }
+
     /// Procura o servidor pelo nome; se achou noutro endereço, troca e salva.
     fn rediscover(&self, cfg: &BridgeConfig) -> bool {
         let found = sona_net::discovery::discover(Duration::from_secs(2));
@@ -185,7 +265,15 @@ impl Bridge {
         }
     }
 
-    fn session(self: &Arc<Self>, cfg: &BridgeConfig, generation: u64) -> Result<(), SessionEnd> {
+    /// `idx` 0 é o primeiro sinal (o próprio bridge); 1.. são os sinais extras.
+    fn session(self: &Arc<Self>, cfg: &BridgeConfig, idx: usize, generation: u64) -> Result<(), SessionEnd> {
+        let (name, send_ep, recv_ep): (String, Option<Endpoint>, Option<Endpoint>) = if idx == 0 {
+            (cfg.name.clone(), cfg.send.clone(), cfg.receive.clone())
+        } else {
+            let l = cfg.lines.get(idx - 1).cloned().unwrap_or_default();
+            (cfg.line_name(idx - 1), l.send, l.receive)
+        };
+        let levels = if idx == 0 { self.levels.clone() } else { Arc::new(Levels::default()) };
         let addr = cfg.server_addr();
         let url = format!("ws://{addr}/api/bridge?token={}", cfg.token);
         let (mut ws, _) = match tungstenite::connect(&url) {
@@ -198,7 +286,7 @@ impl Bridge {
             Err(tungstenite::Error::Http(r)) => return Err(SessionEnd::Failed(format!("Servidor recusou: {}", r.status()))),
             Err(e) => return Err(SessionEnd::Failed(format!("Servidor {addr} fora do ar ({e}). Tentando de novo…"))),
         };
-        ws.send(tungstenite::Message::Text(json!({"type": "bridge.hello", "name": cfg.name}).to_string().into()))
+        ws.send(tungstenite::Message::Text(json!({"type": "bridge.hello", "name": name}).to_string().into()))
             .map_err(|e| SessionEnd::Failed(e.to_string()))?;
         let ok: Value = loop {
             match ws.read() {
@@ -246,7 +334,7 @@ impl Bridge {
         // Escuta: uma saída deste PC que toca a cópia do que chega ou do que sai.
         let mut mon_err = None;
         let mut mon_handle = None;
-        let (send_tap, recv_tap) = match cfg.monitor.as_ref().filter(|m| !m.device.is_empty()) {
+        let (send_tap, recv_tap) = match cfg.monitor.as_ref().filter(|m| idx == 0 && !m.device.is_empty()) {
             Some(m) => {
                 let (mw, mr, _) = sona_core::drift::bridge(2, sr as f64, 40.0);
                 self.monitor_gain.store(audio::db_to_gain(m.volume_db).to_bits(), Relaxed);
@@ -268,8 +356,8 @@ impl Bridge {
             }
             None => (None, None),
         };
-        let send_handle = cfg.send.as_ref().filter(|e| !e.device.is_empty()).and_then(|e| {
-            match audio::start_send(&e.device, sr, cfg.sim_ppm, tx_prod, self.levels.clone(), send_tap) {
+        let send_handle = send_ep.as_ref().filter(|e| !e.device.is_empty()).and_then(|e| {
+            match audio::start_send(&e.device, sr, cfg.sim_ppm, tx_prod, levels.clone(), send_tap) {
                 Ok(h) => Some(h),
                 Err(m) => {
                     send_err = Some(m);
@@ -279,8 +367,8 @@ impl Bridge {
         });
         // Sem destino de recepção mas com escuta do que chega: recebe só para ouvir.
         let recv_dev =
-            cfg.receive.as_ref().map(|e| e.device.clone()).filter(|d| !d.is_empty()).or_else(|| recv_tap.as_ref().map(|_| String::new()));
-        let recv_handle = recv_dev.and_then(|d| match audio::start_receive(&d, sr, cfg.sim_ppm, reader, self.levels.clone(), recv_tap) {
+            recv_ep.as_ref().map(|e| e.device.clone()).filter(|d| !d.is_empty()).or_else(|| recv_tap.as_ref().map(|_| String::new()));
+        let recv_handle = recv_dev.and_then(|d| match audio::start_receive(&d, sr, cfg.sim_ppm, reader, levels.clone(), recv_tap) {
             Ok(h) => Some(h),
             Err(m) => {
                 recv_err = Some(m);
@@ -302,19 +390,27 @@ impl Bridge {
                 .spawn(move || receive_loop(sock, writer, key, session, counters, stop))
                 .expect("thread")
         };
-        {
+        if idx == 0 {
             let mut s = self.status.lock().unwrap();
             s.state = "conectado".into();
-            s.message = format!("Conectado a {} como \"{}\" (vaga {}).", cfg.server, cfg.name, slot.map(|x| x + 1).unwrap_or(0));
+            s.message = format!("Conectado a {} como \"{}\" (vaga {}).", cfg.server, name, slot.map(|x| x + 1).unwrap_or(0));
             s.slot = slot;
-            s.send_device = cfg.send.as_ref().map(|e| e.device.clone());
-            s.receive_device = cfg.receive.as_ref().map(|e| e.device.clone());
+            s.send_device = send_ep.as_ref().map(|e| e.device.clone());
+            s.receive_device = recv_ep.as_ref().map(|e| e.device.clone());
             s.send_error = send_err;
             s.receive_error = recv_err;
             s.monitor_device = cfg.monitor.as_ref().map(|m| m.device.clone()).filter(|d| !d.is_empty());
             s.monitor_error = mon_err;
+        } else {
+            self.set_line(idx, |l| {
+                l.state = "conectado".into();
+                l.message = format!("Conectado como \"{}\" (vaga {}).", name, slot.map(|x| x + 1).unwrap_or(0));
+                l.slot = slot;
+                l.send_error = send_err;
+                l.receive_error = recv_err;
+            });
         }
-        tracing::info!("conectado a {} (vaga {:?})", cfg.server, slot.map(|x| x + 1));
+        tracing::info!("sinal {} \"{}\" conectado a {} (vaga {:?})", idx + 1, name, cfg.server, slot.map(|x| x + 1));
 
         // Controle: lê estado do servidor; ping a cada 5 s; sai se a config mudar.
         if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_ref() {
@@ -346,6 +442,18 @@ impl Bridge {
             if last_ping.elapsed() > Duration::from_secs(5) {
                 let _ = ws.send(tungstenite::Message::Text(json!({"type": "ping"}).to_string().into()));
                 last_ping = Instant::now();
+            }
+            if idx != 0 {
+                let (lost, lat) =
+                    (counters.lost.load(Relaxed), (dstats.fill_frames.load(Relaxed) as f64 / sr as f64 * 10_000.0).round() / 10.0);
+                let (sp, rp) = (Levels::take(&levels.send_peak), Levels::take(&levels.recv_peak));
+                self.set_line(idx, |l| {
+                    l.lost_in = lost;
+                    l.latency_ms = lat;
+                    l.send_peak = l.send_peak.max(sp);
+                    l.recv_peak = l.recv_peak.max(rp);
+                });
+                continue;
             }
             let mut s = self.status.lock().unwrap();
             s.packets_in = counters.packets_in.load(Relaxed);

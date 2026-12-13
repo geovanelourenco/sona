@@ -176,6 +176,19 @@ saída escolhida deste computador, com volume próprio. Não muda o que vai para
 OBS nem para o servidor. Mudar só o volume não reconecta. Sem destino de
 recepção, o bridge recebe só para a escuta.
 
+## 5e. Vários sinais no Sona Bridge
+
+Além do primeiro sinal (o próprio bridge: `send`/`receive`), o bridge aceita
+até 7 sinais extras (`lines` em `bridge.json`). Cada um é outro par estéreo de
+envio e/ou de recepção, com aparelho próprio, e abre a sua própria sessão no
+servidor com o nome que o usuário deu ("<bridge> <n>" se vazio). Ocupa uma das 8
+vagas de rede do servidor, então o total entre todos os bridges é 8. Aparece na
+mesa como um canal com esse nome e ganha uma saída própria em Roteamento. O que
+vai em cada saída continua sendo escolhido no servidor (Roteamento); a escolha
+do sinal dentro do bridge (Transmissão, outros buses, canal específico) **não
+está implementada**: o canal específico exigiria uma saída direta no motor,
+que não existe. Sem mudança de protocolo (ADR 0003).
+
 ## 6. Protocolo de controle (WebSocket `/api/ws?token=…`)
 
 Cliente → servidor:

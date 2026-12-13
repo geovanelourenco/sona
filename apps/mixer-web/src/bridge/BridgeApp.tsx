@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowsClockwise, Broadcast, Headphones, SignOut } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, ArrowsClockwise, Broadcast, Headphones, Plus, SignOut, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { meterPos } from '../lib/level';
 import { SonaMark } from '../ui/Brand';
@@ -26,6 +26,24 @@ interface Status {
   monitor_device: string | null;
   monitor_error: string | null;
   monitor_peak: number;
+  lines: LineStatus[];
+}
+interface LineStatus {
+  name: string;
+  state: Status['state'];
+  message: string;
+  slot: number | null;
+  send_error: string | null;
+  receive_error: string | null;
+  send_peak: number;
+  recv_peak: number;
+  lost_in: number;
+  latency_ms: number;
+}
+interface Line {
+  name: string;
+  send: Endpoint | null;
+  receive: Endpoint | null;
 }
 interface Monitor {
   device: string;
@@ -44,6 +62,8 @@ interface Config {
   send: Endpoint | null;
   receive: Endpoint | null;
   monitor: Monitor | null;
+  lines: Line[];
+  max_lines: number;
 }
 interface Dev {
   name: string;
@@ -250,7 +270,7 @@ function Login({ cfg, message, onDone }: { cfg: Config; message?: string; onDone
 }
 
 function Connected({ cfg, status, devices, onSaved }: { cfg: Config; status: Status | null; devices: Dev[]; onSaved: () => void }) {
-  const save = async (change: Partial<Pick<Config, 'send' | 'receive' | 'name' | 'monitor'>>) => {
+  const save = async (change: Partial<Pick<Config, 'send' | 'receive' | 'name' | 'monitor' | 'lines'>>) => {
     await post('/api/config', change);
     onSaved();
   };
@@ -332,11 +352,84 @@ function Connected({ cfg, status, devices, onSaved }: { cfg: Config; status: Sta
         )}
       </Card>
 
+      <Card title={<span className="inline-flex items-center gap-1.5"><Broadcast size={14} weight="bold" className="text-accent-text" /> Mais sinais</span>} className="md:col-span-2">
+        <p className="text-[12px] text-subtle">
+          Cada sinal extra é outro par estéreo: aparece na mesa como um canal com o nome que você der e recebe uma saída própria em Roteamento. Usa uma das 8 vagas de rede do servidor.
+        </p>
+        <div className="flex flex-col gap-2">
+          {cfg.lines.map((l, i) => (
+            <LineRow
+              key={i}
+              line={l}
+              index={i}
+              bridgeName={cfg.name}
+              st={status?.lines?.[i]}
+              sendSel={(v, onChange) => select(v, devices.filter((d) => d.inputs > 0), onChange, `Fonte do sinal ${i + 2}`, loopbackDevs)}
+              recvSel={(v, onChange) => select(v, devices.filter((d) => d.outputs > 0), onChange, `Saída do sinal ${i + 2}`, [], true)}
+              onChange={(next) => save({ lines: cfg.lines.map((x, k) => (k === i ? next : x)) })}
+              onRemove={() => save({ lines: cfg.lines.filter((_, k) => k !== i) })}
+            />
+          ))}
+          {cfg.lines.length === 0 && <p className="text-[12px] text-muted">Só o sinal principal, “{cfg.name}”. Adicione outro para enviar ou receber mais de um par ao mesmo tempo.</p>}
+        </div>
+        <div>
+          <Btn onClick={() => save({ lines: [...cfg.lines, { name: '', send: null, receive: null }] })} disabled={cfg.lines.length >= cfg.max_lines} aria-label="Adicionar sinal">
+            <Plus size={13} weight="bold" /> Adicionar sinal
+          </Btn>
+        </div>
+      </Card>
+
       <MonitorCard cfg={cfg} status={status} outputs={devices.filter((d) => d.outputs > 0)} save={save} />
 
       <p className="text-[11.5px] text-muted md:col-span-2">
         No servidor, o que vai para este computador é escolhido em Roteamento: ligue a Transmissão à saída “{cfg.name}”. O bridge reconecta sozinho se a rede cair.
       </p>
+    </div>
+  );
+}
+
+/** Uma linha de sinal extra: nome na mesa, fonte, saída e níveis. */
+function LineRow({ line, index, bridgeName, st, sendSel, recvSel, onChange, onRemove }: {
+  line: Line;
+  index: number;
+  bridgeName: string;
+  st?: LineStatus;
+  sendSel: (v: string | undefined, onChange: (v: string | null) => void) => React.ReactNode;
+  recvSel: (v: string | undefined, onChange: (v: string | null) => void) => React.ReactNode;
+  onChange: (l: Line) => void;
+  onRemove: () => void;
+}) {
+  const [name, setName] = useState(line.name);
+  useEffect(() => setName(line.name), [line.name]);
+  const err = st?.send_error ?? st?.receive_error ?? (st && st.state !== 'conectado' ? st.message : null);
+  return (
+    <div className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-panel p-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start">
+      <label className="flex flex-col gap-1 text-[11.5px] text-muted">
+        Nome na mesa
+        <input
+          value={name}
+          maxLength={32}
+          placeholder={`${bridgeName} ${index + 2}`}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name.trim() !== line.name && onChange({ ...line, name: name.trim() })}
+          className="lm-field h-9 px-2.5 text-[12.5px] text-text"
+        />
+      </label>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <span className="text-[11.5px] text-muted">Envia</span>
+        {sendSel(line.send?.device, (v) => onChange({ ...line, send: v ? { device: v, channels: 2 } : null }))}
+        <Level peak={st?.send_peak ?? 0} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <span className="text-[11.5px] text-muted">Recebe</span>
+        {recvSel(line.receive?.device, (v) => onChange({ ...line, receive: v ? { device: v, channels: 2 } : null }))}
+        <Level peak={st?.recv_peak ?? 0} />
+      </div>
+      <button type="button" onClick={onRemove} aria-label={`Tirar o sinal ${line.name || `${bridgeName} ${index + 2}`}`} className="grid h-9 w-9 place-items-center self-end rounded-lg text-muted hover:bg-surface hover:text-hi md:mt-[18px]">
+        <X size={14} weight="bold" />
+      </button>
+      {err && <p className="text-[12px] text-warn-light md:col-span-4">{err}</p>}
+      {st?.state === 'conectado' && st.slot != null && <p className="font-mono text-[11px] text-muted md:col-span-4">vaga {st.slot + 1} · perdidos ↓ {st.lost_in} · atraso ↓ {st.latency_ms} ms</p>}
     </div>
   );
 }

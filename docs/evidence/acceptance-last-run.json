@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-13T12:06:23.912Z",
+  "at": "2026-12-13T13:00:48.881Z",
   "platform": "linux",
   "results": [
     {
@@ -105,6 +105,11 @@
     {
       "id": "FR-08",
       "name": "bridge: ouvir o que chega numa saída deste computador, sem reconectar ao mudar o volume",
+      "ok": true
+    },
+    {
+      "id": "FR-08",
+      "name": "bridge com mais de um sinal: o extra ocupa outra vaga, aparece na mesa pelo nome e envia áudio ao servidor",
       "ok": true
     },
     {

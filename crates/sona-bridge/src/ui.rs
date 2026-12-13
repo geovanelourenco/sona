@@ -1,7 +1,7 @@
 //! API local do bridge (só deste computador) para a tela do app.
 
 use crate::client::Bridge;
-use crate::config::{BridgeConfig, Endpoint, Monitor};
+use crate::config::{BridgeConfig, Endpoint, Line, Monitor, MAX_LINES};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -52,6 +52,10 @@ async fn status(State(b): S) -> Response {
     st.send_peak = 0.0;
     st.recv_peak = 0.0;
     st.monitor_peak = 0.0;
+    for l in st.lines.iter_mut() {
+        l.send_peak = 0.0;
+        l.recv_peak = 0.0;
+    }
     s.server_view["type"] = serde_json::Value::Null;
     let mut v = serde_json::to_value(&s).unwrap_or_default();
     v["obs_plugin"] = obs_plugin_installed().into();
@@ -71,7 +75,7 @@ fn obs_plugin_installed() -> Option<bool> {
 
 async fn config_get(State(b): S) -> Response {
     let c = b.config.lock().unwrap().clone();
-    Json(json!({ "server": c.server, "server_name": c.server_name, "name": c.name, "logged_in": !c.token.is_empty(), "send": c.send, "receive": c.receive, "monitor": c.monitor }))
+    Json(json!({ "server": c.server, "server_name": c.server_name, "name": c.name, "logged_in": !c.token.is_empty(), "send": c.send, "receive": c.receive, "monitor": c.monitor, "lines": c.lines, "max_lines": MAX_LINES }))
         .into_response()
 }
 
@@ -89,11 +93,13 @@ struct ConfigReq {
     receive: Option<Option<Endpoint>>,
     #[serde(default, deserialize_with = "double")]
     monitor: Option<Option<Monitor>>,
+    /// Sinais extras (substitui a lista inteira).
+    lines: Option<Vec<Line>>,
 }
 
 async fn config_set(State(b): S, Json(req): Json<ConfigReq>) -> Response {
     // Só o volume da escuta mudou: aplica na hora, sem reconectar.
-    if req.name.is_none() && req.send.is_none() && req.receive.is_none() {
+    if req.name.is_none() && req.send.is_none() && req.receive.is_none() && req.lines.is_none() {
         if let Some(Some(m)) = &req.monitor {
             let mut c = b.config.lock().unwrap();
             let same = c.monitor.as_ref().is_some_and(|o| o.device == m.device && o.source == m.source);
@@ -119,6 +125,13 @@ async fn config_set(State(b): S, Json(req): Json<ConfigReq>) -> Response {
         }
         if let Some(m) = req.monitor {
             c.monitor = m;
+        }
+        if let Some(mut l) = req.lines {
+            l.truncate(MAX_LINES);
+            for x in l.iter_mut() {
+                x.name = x.name.trim().chars().take(32).collect();
+            }
+            c.lines = l;
         }
     }
     b.save();
