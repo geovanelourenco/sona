@@ -213,6 +213,12 @@ Interface estática na raiz (servida também para a rede, para mostrar a tela de
 entrada), com `Cache-Control: no-cache`. O `hello` traz `version` e `build`; a
 tela compara com o build dela e avisa quando está desatualizada (cache antigo). Regras de acesso: ADR 0005.
 
+Temas da interface: Violeta (padrão), Grafite e Carvão, do design system Lumoverso
+(ADR 0006). A escolha é por navegador ou app (`localStorage`, chave `sona.ui`, campo
+`theme`), aplicada como `data-theme` no `<html>` antes do primeiro quadro. O tema muda
+só fundos, linhas e acento; ok, âmbar, vermelho e ciano ficam iguais. Texto branco sobre
+fundo de acento usa `accent-strong` (mínimo de 4,5:1 em cada tema).
+
 ## 7. Persistência
 
 `data/state.json` (`format: 1`, `mixer`, `scenes`), `data/auth.json` (hashes

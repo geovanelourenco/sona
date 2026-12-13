@@ -36,7 +36,7 @@ export function MeterBar({ pick, className }: { pick: Pick; className?: string }
   return (
     <div className={cx('relative flex w-1.5 flex-col', className)}>
       <div ref={clip} className="mb-0.5 h-1 w-full rounded-sm bg-live opacity-10 transition-opacity" aria-hidden />
-      <div className="relative flex-1 overflow-hidden rounded-sm bg-deep shadow-[inset_0_0_0_1px_#1a1d26]">
+      <div className="relative flex-1 overflow-hidden rounded-sm bg-deep shadow-[inset_0_0_0_1px_var(--color-panel-2)]">
         <div ref={bar} className="sn-meter absolute inset-0" style={{ clipPath: 'inset(100% 0 0 0)' }} />
         <div ref={hold} className="absolute left-0 right-0 h-px bg-hi/80" style={{ bottom: 0 }} />
       </div>

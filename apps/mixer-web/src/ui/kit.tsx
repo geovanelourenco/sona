@@ -25,8 +25,8 @@ export function Toggle({ on, tone, className, children, ...rest }: ButtonHTMLAtt
   const lit: Record<typeof tone, string> = {
     warn: 'bg-warn text-deep border-warn shadow-[0_0_14px_rgba(245,158,11,0.45)]',
     cyan: 'bg-cyan text-deep border-cyan shadow-[0_0_14px_rgba(114,214,255,0.45)]',
-    accent: 'bg-accent text-white border-accent shadow-[0_0_14px_rgba(124,92,255,0.5)]',
-    live: 'bg-live text-white border-live shadow-[0_0_14px_rgba(239,68,68,0.5)]',
+    accent: 'bg-accent-strong text-white border-accent shadow-[0_0_14px_color-mix(in_srgb,var(--color-accent)_50%,transparent)]',
+    live: 'bg-live-strong text-white border-live shadow-[0_0_14px_rgba(239,68,68,0.5)]',
     ok: 'bg-ok/20 text-ok-light border-ok/60',
   };
   return (

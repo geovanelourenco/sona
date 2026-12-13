@@ -5,7 +5,9 @@
 /*
  * Identidade Lumoverso (a mesma do Lumo): obsidiana + violeta elétrico + ciano aurora.
  * Vermelho é só "no ar" (e o clip do medidor). Âmbar é alerta e mute.
- * Fonte dos valores: lumo/web/src/index.css. Mude lá e aqui juntos.
+ * Fonte dos valores: o design system Lumoverso (tokens.json). Violeta é o padrão em
+ * @theme; Grafite e Carvão sobrepõem só fundos, linhas e acento, mais abaixo.
+ * Nunca escreva hex ou rgba de tema fora deste bloco: use o token (bg-accent/15 etc.).
  */
 @theme {
   --font-sans: 'Manrope Variable', Manrope, 'Segoe UI', system-ui, sans-serif;
@@ -27,6 +29,8 @@
   --color-accent: #7c5cff;
   --color-accent-light: #a78bfa;
   --color-accent-text: #c4b5fd;
+  /* Fundo de controle preenchido com texto branco (contraste mínimo de 4,5:1 em cada tema). */
+  --color-accent-strong: #6d4aff;
   --color-cyan: #72d6ff;
   --color-ok: #22c55e;
   --color-ok-light: #4ade80;
@@ -34,11 +38,62 @@
   --color-warn-light: #fcd34d;
   --color-live: #ef4444;
   --color-live-light: #fca5a5;
+  --color-live-strong: #dc2626;
 
   --radius-card: 14px;
-  --shadow-ring: 0 0 0 1px #2f3647;
-  --shadow-modal: 0 0 0 1px #2f3647, 0 40px 120px rgba(0, 0, 0, 0.7);
+  --shadow-ring: 0 0 0 1px var(--color-line);
+  --shadow-modal: 0 0 0 1px var(--color-line), 0 40px 120px rgba(0, 0, 0, 0.7);
   --shadow-primary: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/*
+ * Temas do app (escolhidos em Configurações › Aparência; atributo data-theme no <html>).
+ * Valores do design system Lumoverso. Só mudam fundos, linhas e acento: as cores de
+ * estado (ok, warn, live) e o ciano ficam iguais nos três.
+ */
+/* Violeta é o padrão de @theme; este bloco repete os valores para as prévias do seletor
+   (um elemento com data-theme="violeta" dentro de outro tema precisa voltar ao violeta). */
+[data-theme='violeta'] {
+  --color-bg: #0b0d12;
+  --color-deep: #06070a;
+  --color-panel: #11131a;
+  --color-panel-2: #1a1d26;
+  --color-surface: #232836;
+  --color-line: #2f3647;
+  --color-line-hi: #4b5470;
+  --color-field: #5b6584;
+  --color-accent: #7c5cff;
+  --color-accent-light: #a78bfa;
+  --color-accent-text: #c4b5fd;
+  --color-accent-strong: #6d4aff;
+}
+[data-theme='grafite'] {
+  --color-bg: #0e0f11;
+  --color-deep: #08090a;
+  --color-panel: #151719;
+  --color-panel-2: #1b1e21;
+  --color-surface: #24282c;
+  --color-line: #2a2d31;
+  --color-line-hi: #43484e;
+  --color-field: #5d646c;
+  --color-accent: #5b8def;
+  --color-accent-light: #8fb1f5;
+  --color-accent-text: #b6cdf8;
+  --color-accent-strong: #3b6bd6;
+}
+[data-theme='carvao'] {
+  --color-bg: #0a0a0a;
+  --color-deep: #050505;
+  --color-panel: #121212;
+  --color-panel-2: #1a1a1a;
+  --color-surface: #242424;
+  --color-line: #2b2b2b;
+  --color-line-hi: #444444;
+  --color-field: #666666;
+  --color-accent: #6b7280;
+  --color-accent-light: #9ca3af;
+  --color-accent-text: #d1d5db;
+  --color-accent-strong: #6b7280;
 }
 
 html,
@@ -50,8 +105,8 @@ body,
 body {
   margin: 0;
   background:
-    radial-gradient(1200px 500px at 62% -10%, rgba(124, 92, 255, 0.16), transparent 70%),
-    radial-gradient(700px 400px at 100% 100%, rgba(114, 214, 255, 0.06), transparent 70%),
+    radial-gradient(1200px 500px at 62% -10%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 70%),
+    radial-gradient(700px 400px at 100% 100%, color-mix(in srgb, var(--color-cyan) 6%, transparent), transparent 70%),
     var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
@@ -86,21 +141,22 @@ textarea {
 
 @layer components {
   .lm-primary {
-    background: linear-gradient(135deg, #7455f5, #5b3be0);
+    background: var(--color-accent-strong);
     color: #fff;
     box-shadow: var(--shadow-primary);
   }
+  /* Escurece no hover: clarear derrubaria o contraste do texto branco. */
   .lm-primary:hover:not(:disabled) {
-    filter: brightness(1.1);
+    filter: brightness(0.9);
   }
   .lm-outline {
-    border: 1px solid rgba(124, 92, 255, 0.6);
-    background: rgba(124, 92, 255, 0.12);
+    border: 1px solid color-mix(in srgb, var(--color-accent) 60%, transparent);
+    background: color-mix(in srgb, var(--color-accent) 12%, transparent);
     color: var(--color-accent-text);
   }
   .lm-selected {
-    background: rgba(124, 92, 255, 0.14);
-    box-shadow: inset 0 0 0 1px rgba(124, 92, 255, 0.5);
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 50%, transparent);
   }
   .lm-field {
     background: var(--color-bg);
@@ -111,18 +167,24 @@ textarea {
     transition: border-color 250ms ease-out, box-shadow 250ms ease-out;
   }
   .lm-field:focus {
-    border-color: rgba(167, 139, 250, 0.9);
-    box-shadow: 0 0 0 2px rgba(124, 92, 255, 0.45);
+    border-color: color-mix(in srgb, var(--color-accent-light) 90%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 45%, transparent);
   }
   /* Trilho do fader: fenda escura, como na mesa física. */
   .sn-slot {
-    background: linear-gradient(90deg, #06070a, #0e1016 50%, #06070a);
-    box-shadow: inset 0 0 0 1px #232836;
+    background: linear-gradient(90deg, var(--color-deep), var(--color-panel) 50%, var(--color-deep));
+    box-shadow: inset 0 0 0 1px var(--color-surface);
   }
-  /* Capa do fader: vidro violeta, eco da marca. */
+  /* Capa do fader: vidro na cor do tema, eco da marca. */
   .sn-cap {
-    background: linear-gradient(180deg, #3a3f52 0%, #2a2e3d 45%, #1d2029 55%, #2a2e3d 100%);
-    box-shadow: 0 0 0 1px #4b5470, 0 4px 10px rgba(0, 0, 0, 0.55);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-line) 70%, var(--color-line-hi)) 0%,
+      color-mix(in srgb, var(--color-surface) 50%, var(--color-line)) 45%,
+      var(--color-panel-2) 55%,
+      color-mix(in srgb, var(--color-surface) 50%, var(--color-line)) 100%
+    );
+    box-shadow: 0 0 0 1px var(--color-line-hi), 0 4px 10px rgba(0, 0, 0, 0.55);
   }
   .sn-cap::after {
     content: '';
@@ -133,11 +195,11 @@ textarea {
     height: 2px;
     margin-top: -1px;
     border-radius: 1px;
-    background: linear-gradient(90deg, #a78bfa, #72d6ff);
-    box-shadow: 0 0 8px rgba(124, 92, 255, 0.8);
+    background: linear-gradient(90deg, var(--color-accent-light), var(--color-cyan));
+    box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 80%, transparent);
   }
   .sn-meter {
-    background: linear-gradient(0deg, #7c5cff 0%, #72d6ff 70%, #fcd34d 88%, #f59e0b 96%, #ef4444 100%);
+    background: linear-gradient(0deg, var(--color-accent) 0%, var(--color-cyan) 70%, var(--color-warn-light) 88%, var(--color-warn) 96%, var(--color-live) 100%);
   }
 }
 

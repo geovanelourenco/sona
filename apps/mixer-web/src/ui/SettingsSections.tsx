@@ -2,11 +2,11 @@ import { Cloud, X } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { playerApi } from '../lib/player';
 import { useMixer } from '../lib/store';
-import { getUiPrefs, setUiPrefs, ZOOMS } from '../lib/uiPrefs';
+import { getUiPrefs, setUiPrefs, THEMES, ZOOMS } from '../lib/uiPrefs';
 import { Btn, Card, cx, Switch } from './kit';
 
 const Title = ({ children }: { children: string }) => <h2 className="mb-4 text-[16px] font-bold text-hi">{children}</h2>;
-const seg = (on: boolean) => cx('h-8 flex-1 rounded-md text-[12px] font-bold', on ? 'bg-accent text-white' : 'text-subtle');
+const seg = (on: boolean) => cx('h-8 flex-1 rounded-md text-[12px] font-bold', on ? 'bg-accent-strong text-white' : 'text-subtle');
 
 /** Pastas da biblioteca e a nuvem. */
 export function LibrarySettings() {
@@ -181,7 +181,40 @@ export function InterfaceSettings() {
   const change = (c: Parameters<typeof setUiPrefs>[0]) => setPrefs(setUiPrefs(c));
   return (
     <div className="flex max-w-2xl flex-col gap-4 p-6">
-      <Title>Interface</Title>
+      <Title>Aparência</Title>
+      <Card title="Tema">
+        <div role="radiogroup" aria-label="Tema de cores" className="grid grid-cols-3 gap-2">
+          {THEMES.map((t) => {
+            const on = prefs.theme === t.id;
+            return (
+              // O próprio botão leva data-theme: as cores da prévia vêm do tema que ele mostra.
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                data-theme={t.id}
+                onClick={() => change({ theme: t.id })}
+                className={cx('flex flex-col gap-2 rounded-[12px] border bg-bg p-2.5 text-left transition', on ? 'border-accent' : 'border-line hover:border-line-hi')}
+              >
+                <span className="flex h-12 gap-1 overflow-hidden rounded-md border border-line bg-deep p-1" aria-hidden>
+                  <span className="w-1/3 rounded-sm bg-panel" />
+                  <span className="flex flex-1 flex-col gap-1">
+                    <span className="h-1/2 rounded-sm bg-panel-2" />
+                    <span className="h-1/3 w-2/3 rounded-sm bg-accent-strong" />
+                  </span>
+                </span>
+                <span className="flex items-center justify-between gap-1">
+                  <span className="text-[12.5px] font-bold text-hi">{t.name}</span>
+                  {on && <span className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-accent-text">Em uso</span>}
+                </span>
+                <span className="text-[11.5px] text-muted">{t.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11.5px] text-muted">Muda só fundos, linhas e o acento. Vermelho (no ar), âmbar e verde ficam iguais nos três. Vale só neste computador ou navegador.</p>
+      </Card>
       <Card title="Tamanho da interface">
         <div role="group" aria-label="Zoom" className="flex gap-1 rounded-lg bg-black/40 p-1">
           {ZOOMS.map((z) => (

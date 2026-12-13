@@ -3,7 +3,7 @@ import { applyUiPrefs, getUiPrefs } from './uiPrefs';
 /**
  * Desliga o menu do botão direito do navegador (voltar, recarregar, inspecionar),
  * que não faz sentido num app. Fica ligado onde ele ajuda: campos de texto
- * (copiar, colar) e texto selecionado. Em Configurações → Interface dá para
+ * (copiar, colar) e texto selecionado. Em Configurações → Aparência dá para
  * deixar o menu do navegador ligado em todo lugar.
  */
 export function installNoContextMenu() {

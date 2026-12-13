@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b0d12" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      /* Aplica o tema salvo antes do primeiro quadro (evita piscar violeta). */
+      try {
+        var t = JSON.parse(localStorage.getItem('sona.ui') || '{}').theme;
+        if (t === 'grafite' || t === 'carvao') document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <title>Sona Bridge</title>
   </head>
   <body>

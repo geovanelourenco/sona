@@ -26,7 +26,7 @@ export function EqCurve({ eq, sampleRate, disabled, onBand }: { eq: EqConfig; sa
     const r = svg.current!.getBoundingClientRect();
     return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H];
   };
-  const colors = ['#72d6ff', '#a78bfa', '#c4b5fd', '#72d6ff'];
+  const colors = ['var(--color-cyan)', 'var(--color-accent-light)', 'var(--color-accent-text)', 'var(--color-cyan)'];
   return (
     <svg
       ref={svg}
@@ -43,21 +43,21 @@ export function EqCurve({ eq, sampleRate, disabled, onBand }: { eq: EqConfig; sa
     >
       {[100, 1000, 10000].map((f) => (
         <g key={f}>
-          <line x1={x(f)} x2={x(f)} y1={0} y2={H} stroke="#232836" />
-          <text x={x(f) + 3} y={H - 4} fill="#868e9c" fontSize="9" fontFamily="JetBrains Mono">
+          <line x1={x(f)} x2={x(f)} y1={0} y2={H} style={{ stroke: 'var(--color-surface)' }} />
+          <text x={x(f) + 3} y={H - 4} style={{ fill: 'var(--color-muted)' }} fontSize="9" fontFamily="JetBrains Mono">
             {fmtFreq(f)}
           </text>
         </g>
       ))}
       {[-12, -6, 6, 12].map((d) => (
-        <line key={d} x1={0} x2={W} y1={y(d)} y2={y(d)} stroke="#1a1d26" />
+        <line key={d} x1={0} x2={W} y1={y(d)} y2={y(d)} style={{ stroke: 'var(--color-panel-2)' }} />
       ))}
-      <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="#2f3647" />
+      <line x1={0} x2={W} y1={y(0)} y2={y(0)} style={{ stroke: 'var(--color-line)' }} />
       <polyline points={pts.join(' ')} fill="none" stroke="url(#sn-eq)" strokeWidth="2.2" opacity={eq.enabled ? 1 : 0.35} />
       <defs>
         <linearGradient id="sn-eq" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={W} y2="0">
-          <stop offset="0" stopColor="#7c5cff" />
-          <stop offset="1" stopColor="#72d6ff" />
+          <stop offset="0" style={{ stopColor: 'var(--color-accent)' }} />
+          <stop offset="1" style={{ stopColor: 'var(--color-cyan)' }} />
         </linearGradient>
       </defs>
       {eq.bands.map((b, i) => (
@@ -73,8 +73,8 @@ export function EqCurve({ eq, sampleRate, disabled, onBand }: { eq: EqConfig; sa
           onWheel={(e) => !disabled && onBand(i, { q: Math.round(Math.max(0.1, Math.min(10, b.q * (e.deltaY < 0 ? 1.1 : 0.9))) * 100) / 100 })}
         >
           <circle cx={x(b.freq_hz)} cy={y(b.gain_db)} r={11} fill="transparent" />
-          <circle cx={x(b.freq_hz)} cy={y(b.gain_db)} r={6.5} fill="#0b0d12" stroke={colors[i]} strokeWidth="2" />
-          <text x={x(b.freq_hz)} y={y(b.gain_db) + 3} textAnchor="middle" fill={colors[i]} fontSize="8" fontFamily="JetBrains Mono" pointerEvents="none">
+          <circle cx={x(b.freq_hz)} cy={y(b.gain_db)} r={6.5} style={{ fill: 'var(--color-bg)', stroke: colors[i] }} strokeWidth="2" />
+          <text x={x(b.freq_hz)} y={y(b.gain_db) + 3} textAnchor="middle" style={{ fill: colors[i] }} fontSize="8" fontFamily="JetBrains Mono" pointerEvents="none">
             {i + 1}
           </text>
         </g>

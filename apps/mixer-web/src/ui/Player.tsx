@@ -298,7 +298,7 @@ function Transport({ player, song, run, onAdd }: { player: PlayerState; song: Pl
             aria-label={playing ? 'Pausar' : 'Tocar'}
             disabled={!song.tracks.length}
             onClick={() => run(playerApi.action(playing ? 'pause' : 'play'))}
-            className="grid h-14 w-14 place-items-center rounded-2xl bg-accent text-white shadow-[var(--shadow-primary)] hover:brightness-110 disabled:opacity-40"
+            className="grid h-14 w-14 place-items-center rounded-2xl bg-accent-strong text-white shadow-[var(--shadow-primary)] hover:brightness-110 disabled:opacity-40"
           >
             {playing ? <Pause size={24} weight="fill" /> : <Play size={24} weight="fill" />}
           </button>
@@ -511,7 +511,7 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
     const n = prompt('Nome da faixa', t.name);
     if (n) set(t, { name: n });
   };
-  const seg = (on: boolean) => cx('h-8 rounded-lg px-3 text-[12.5px] font-bold transition', on ? 'bg-accent text-white' : 'text-subtle hover:text-text');
+  const seg = (on: boolean) => cx('h-8 rounded-lg px-3 text-[12.5px] font-bold transition', on ? 'bg-accent-strong text-white' : 'text-subtle hover:text-text');
   return (
     <Card
       title="Faixas"
@@ -575,7 +575,7 @@ function Tracks({ player, song, run }: { player: PlayerState; song: PlayerSong; 
                       disabled={t.cue || t.out === 'fones'}
                       title={t.cue || t.out === 'fones' ? `${t.name}: nunca é transposta` : `${transposes(t, player.no_pitch_words) ? 'Transpõe' : 'Não transpõe'} ${t.name} com o tom`}
                       onClick={() => set(t, { transpose: !transposes(t, player.no_pitch_words) })}
-                      className={cx('h-7 w-7 rounded-md text-[13px] font-extrabold', t.cue || t.out === 'fones' ? 'cursor-not-allowed text-line-hi' : transposes(t, player.no_pitch_words) ? 'bg-[#a78bfa] text-deep' : 'border border-line bg-panel-2 text-muted hover:text-text')}
+                      className={cx('h-7 w-7 rounded-md text-[13px] font-extrabold', t.cue || t.out === 'fones' ? 'cursor-not-allowed text-line-hi' : transposes(t, player.no_pitch_words) ? 'bg-accent-light text-deep' : 'border border-line bg-panel-2 text-muted hover:text-text')}
                     >
                       T
                     </button>

@@ -1,6 +1,6 @@
 /** Marca do Sona: anel de vidro com barras de nível, na linguagem visual do Lumo. */
 export function SonaMark({ size = 28 }: { size?: number }) {
-  return <img src="/sona-mark.svg" width={size} height={size} alt="" aria-hidden className="drop-shadow-[0_0_12px_rgba(124,92,255,0.45)]" />;
+  return <img src="/sona-mark.svg" width={size} height={size} alt="" aria-hidden className="drop-shadow-[0_0_12px_color-mix(in_srgb,var(--color-accent)_45%,transparent)]" />;
 }
 
 export function SonaLogo({ size = 28 }: { size?: number }) {

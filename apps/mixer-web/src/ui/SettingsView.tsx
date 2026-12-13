@@ -24,7 +24,7 @@ const NAV: [Section, string][] = [
   ['player', 'Player'],
   ['show', 'Show'],
   ['atalhos', 'Atalhos'],
-  ['interface', 'Interface'],
+  ['interface', 'Aparência'],
   ['acesso', 'Acesso'],
   ['sobre', 'Sobre'],
 ];

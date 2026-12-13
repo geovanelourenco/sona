@@ -72,8 +72,8 @@ function Level({ peak }: { peak: number }) {
     setShown(last.current);
   }, [peak]);
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-deep shadow-[inset_0_0_0_1px_#1a1d26]" aria-hidden>
-      <div className="h-full rounded-full transition-[width] duration-150" style={{ width: `${shown * 100}%`, background: 'linear-gradient(90deg,#7c5cff,#72d6ff 75%,#fcd34d 92%,#ef4444)' }} />
+    <div className="h-2 w-full overflow-hidden rounded-full bg-deep shadow-[inset_0_0_0_1px_var(--color-panel-2)]" aria-hidden>
+      <div className="h-full rounded-full transition-[width] duration-150" style={{ width: `${shown * 100}%`, background: 'linear-gradient(90deg,var(--color-accent),var(--color-cyan) 75%,var(--color-warn-light) 92%,var(--color-live))' }} />
     </div>
   );
 }
@@ -365,7 +365,7 @@ function MonitorCard({ cfg, status, outputs, save }: { cfg: Config; status: Stat
     setDev(d);
     save({ monitor: { device: d, source, volume_db: vol } });
   };
-  const seg = (sel: boolean) => cx('h-9 flex-1 rounded-lg px-2 text-[12.5px] font-bold transition', sel ? 'bg-accent text-white' : 'text-subtle hover:text-text');
+  const seg = (sel: boolean) => cx('h-9 flex-1 rounded-lg px-2 text-[12.5px] font-bold transition', sel ? 'bg-accent-strong text-white' : 'text-subtle hover:text-text');
   return (
     <Card
       className={cx('md:col-span-2', on && 'border-accent/70')}

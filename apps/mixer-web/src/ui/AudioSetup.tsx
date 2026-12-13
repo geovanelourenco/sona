@@ -249,7 +249,7 @@ export function AudioSetup() {
                 type="button"
                 aria-pressed={(cfg.input_slack ?? 1) === p.slack}
                 onClick={() => set({ input_slack: p.slack })}
-                className={cx('h-8 flex-1 rounded-md text-[12px] font-bold', (cfg.input_slack ?? 1) === p.slack ? 'bg-accent text-white' : 'text-subtle')}
+                className={cx('h-8 flex-1 rounded-md text-[12px] font-bold', (cfg.input_slack ?? 1) === p.slack ? 'bg-accent-strong text-white' : 'text-subtle')}
               >
                 {p.label}
               </button>
@@ -274,7 +274,7 @@ export function AudioSetup() {
                 title={p.hint}
                 aria-pressed={(cfg.net_profile ?? 0) === i}
                 onClick={() => set({ net_profile: i })}
-                className={cx('h-8 flex-1 rounded-md text-[12px] font-bold', (cfg.net_profile ?? 0) === i ? 'bg-accent text-white' : 'text-subtle')}
+                className={cx('h-8 flex-1 rounded-md text-[12px] font-bold', (cfg.net_profile ?? 0) === i ? 'bg-accent-strong text-white' : 'text-subtle')}
               >
                 {p.label}
               </button>
