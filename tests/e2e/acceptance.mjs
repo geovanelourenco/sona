@@ -199,6 +199,15 @@ await check('FR-06', 'espectro do canal vigiado chega nos medidores e a cor do c
   a.ws.close();
 });
 
+await check('FR-14', 'atualização automática: desligada no servidor de linha de comando, sem instalar nada', async () => {
+  const auth = { Authorization: `Bearer ${admin}` };
+  assert.equal((await fetch(`${base}/api/update`)).status, 401);
+  const st = await (await fetch(`${base}/api/update`, { headers: auth })).json();
+  assert.equal(st.enabled, false);
+  assert.equal(st.can_install, false);
+  assert.equal((await fetch(`${base}/api/update/install`, { method: 'POST', headers: auth })).status, 404);
+});
+
 await check('FR-06', 'sem nenhum navegador, o áudio continua', async () => {
   let h1;
   for (let i = 0; i < 20; i++) {
