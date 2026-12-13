@@ -12,6 +12,7 @@ import { ScenesView } from './ScenesView';
 import { SettingsView } from './SettingsView';
 import { Sidebar } from './Sidebar';
 import { Setup } from './Setup';
+import { UpdateBanner } from './UpdateBanner';
 import { cx } from './kit';
 
 type Screen = 'boot' | 'offline' | 'setup' | 'login' | 'console';
@@ -93,6 +94,7 @@ export function App() {
           }
         />
         <StaleBanner />
+        <UpdateBanner />
         {conn !== 'open' && (
           <div role="status" className="shrink-0 bg-warn/15 px-4 py-1.5 text-[12px] font-semibold text-warn-light">
             Sem conexão com o servidor. O áudio continua no servidor; reconectando…

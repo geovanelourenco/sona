@@ -5,7 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -17,6 +17,19 @@ struct Server {
     url: Mutex<Option<String>>,
     stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     done: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+/// Atualização automática: confere, baixa e confere o instalador novo.
+struct UpdateState(Arc<sona_update::Updater>);
+
+/// Onde o instalador novo fica publicado (a `main` publica a cada merge). Pode ser
+/// trocado com a variável de ambiente SONA_UPDATE_URL.
+fn update_url() -> String {
+    std::env::var("SONA_UPDATE_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .or_else(|| option_env!("SONA_UPDATE_URL").map(String::from))
+        .unwrap_or_default()
 }
 
 fn show(app: &AppHandle) {
@@ -47,13 +60,22 @@ fn error_page(app: &AppHandle, msg: &str) {
         .build();
 }
 
-fn quit(app: &AppHandle) {
+/// Para o áudio e sai. Com atualização pronta, roda o instalador no fim (em
+/// silêncio); `relaunch` faz o instalador abrir o Sona de novo.
+fn quit(app: &AppHandle, relaunch: bool) {
     let st = app.state::<Server>();
     if let Some(stop) = st.stop.lock().unwrap().take() {
         let _ = stop.send(());
         if let Some(done) = st.done.lock().unwrap().take() {
             // Espera o servidor salvar o estado e fechar os aparelhos.
             let _ = tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), done).await });
+        }
+    }
+    let updater = app.state::<UpdateState>().0.clone();
+    if updater.status().ready.is_some() {
+        match updater.install(relaunch) {
+            Ok(()) => tracing::info!("instalando a atualização"),
+            Err(e) => tracing::warn!("atualização: {e}"),
         }
     }
     app.exit(0);
@@ -75,6 +97,16 @@ fn main() {
                 .with_writer(Mutex::new(log))
                 .try_init();
             let web = app.path().resource_dir()?.join("web");
+            let updater = sona_update::Updater::new(sona_update::Config {
+                base_url: update_url(),
+                asset: "Sona-Setup".into(),
+                dir: data.join("updates"),
+                current_build: sona_server::BUILD.into(),
+            });
+            updater.spawn();
+            app.manage(UpdateState(updater.clone()));
+            let install_handle = app.handle().clone();
+            let hook = sona_server::UpdateHook { updater, install: Some(Arc::new(move || quit(&install_handle, true))) };
             // Instalação nova: relógio interno até escolher a mesa na primeira configuração.
             let opts = sona_server::Options {
                 data,
@@ -83,6 +115,7 @@ fn main() {
                 web: Some(web),
                 primary: None,
                 default_primary: Some("internal".into()),
+                update: Some(hook),
             };
             let handle = app.handle().clone();
             match tauri::async_runtime::block_on(sona_server::start(opts)) {
@@ -149,7 +182,7 @@ fn main() {
                         let _ = if on { al.disable() } else { al.enable() };
                         let _ = auto2.set_checked(al.is_enabled().unwrap_or(false));
                     }
-                    "sair" => quit(app),
+                    "sair" => quit(app, false),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, ev| {

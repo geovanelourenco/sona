@@ -35,6 +35,21 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Atualização automática do app: quem confere e baixa, e (no app desktop) o
+/// que fazer para instalar: parar o áudio, rodar o instalador e fechar.
+#[derive(Clone)]
+pub struct UpdateHook {
+    pub updater: Arc<sona_update::Updater>,
+    /// `None`: este servidor só avisa (ex.: linha de comando); não instala.
+    pub install: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for UpdateHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateHook").field("can_install", &self.install.is_some()).finish()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Options {
     /// Pasta de dados (estado, cenas, acessos, áudio).
@@ -48,6 +63,8 @@ pub struct Options {
     pub primary: Option<String>,
     /// Principal da primeira instalação (sem `audio.json`). Padrão: "sim".
     pub default_primary: Option<String>,
+    /// Atualização automática (só o app desktop liga).
+    pub update: Option<UpdateHook>,
 }
 
 impl Default for Options {
@@ -59,6 +76,7 @@ impl Default for Options {
             web: Some(PathBuf::from("apps/mixer-web/dist")),
             primary: None,
             default_primary: None,
+            update: None,
         }
     }
 }
@@ -135,6 +153,9 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     let app = api::App::new(store, auth, stats, host, audio_cfg, audio_path, lan.clone(), player);
     app.player_changed();
     *app.announcement.lock().unwrap() = announcement;
+    if let Some(u) = opts.update.clone() {
+        let _ = app.update.set(u);
+    }
     api::spawn_meter_task(app.clone());
     api::spawn_save_task(app.clone());
     api::spawn_rebuild_watch(app.clone());

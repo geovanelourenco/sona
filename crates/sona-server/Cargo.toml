@@ -20,6 +20,7 @@ asio = ["hw", "cpal/asio"]
 [dependencies]
 sona-core = { path = "../sona-core" }
 sona-net = { path = "../sona-net" }
+sona-update = { path = "../sona-update" }
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
@@ -41,3 +42,4 @@ signalsmith-stretch = "0.1.3"
 
 [dev-dependencies]
 tokio-tungstenite = "0.28"
+ureq = { version = "3", default-features = false }

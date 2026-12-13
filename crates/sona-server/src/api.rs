@@ -45,6 +45,8 @@ pub struct App {
     pub lan_urls: Vec<String>,
     login_failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     pub player: Arc<crate::player::Player>,
+    /// Atualização automática (só no app desktop).
+    pub update: std::sync::OnceLock<crate::UpdateHook>,
 }
 
 /// Tentativas erradas seguidas antes de bloquear um IP.
@@ -76,6 +78,7 @@ impl App {
             generation: AtomicU64::new(0),
             net: std::sync::OnceLock::new(),
             announcement: Mutex::new(None),
+            update: std::sync::OnceLock::new(),
             tx,
             sessions: AtomicU64::new(0),
             clients: AtomicU64::new(0),
@@ -191,6 +194,9 @@ pub fn router(app: Shared, web_dir: Option<std::path::PathBuf>) -> Router {
         .route("/api/ws", get(ws))
         .route("/api/bridge", get(bridge_ws))
         .route("/api/player", get(player_get).post(player_action))
+        .route("/api/update", get(update_get))
+        .route("/api/update/install", axum::routing::post(update_install))
+        .route("/api/update/check", axum::routing::post(update_check))
         .route("/api/show/backups", get(backups_list).post(backups_create))
         .route("/api/show/restore", axum::routing::post(backups_restore))
         .route("/api/player/browse", get(player_browse))
@@ -405,6 +411,61 @@ async fn backups_list(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<
         Ok(_) => Json(backups_json(&app)).into_response(),
         Err(r) => r,
     }
+}
+
+/// `GET /api/update`: estado da atualização automática (precisa de sessão).
+async fn update_get(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let Some(hook) = app.update.get() else {
+        return Json(
+            json!({ "enabled": false, "checking": false, "ready": null, "error": null, "current": crate::BUILD, "can_install": false }),
+        )
+        .into_response();
+    };
+    let mut v = serde_json::to_value(hook.updater.status()).unwrap_or(Value::Null);
+    // Só quem está neste computador reinicia o app; os outros veem o aviso.
+    v["can_install"] = json!(hook.install.is_some() && is_local(&peer));
+    Json(v).into_response()
+}
+
+/// `POST /api/update/check`: confere agora (em vez de esperar a próxima hora) e devolve o estado.
+async fn update_check(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    let Some(hook) = app.update.get() else {
+        return deny(StatusCode::NOT_FOUND, "A atualização automática não está ligada neste servidor.");
+    };
+    let updater = hook.updater.clone();
+    // Baixar pode demorar minutos: fora da thread do servidor.
+    let _ = tokio::task::spawn_blocking(move || updater.check()).await;
+    update_get(State(app), ConnectInfo(peer), headers).await
+}
+
+/// `POST /api/update/install`: reinicia o app para instalar a atualização
+/// pronta. Só neste computador: um operador remoto não derruba o áudio.
+async fn update_install(State(app): State<Shared>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    if let Err(r) = authed(&app, bearer(&headers), &peer) {
+        return r;
+    }
+    if !is_local(&peer) {
+        return deny(StatusCode::FORBIDDEN, "Reiniciar para atualizar só vale no computador do servidor.");
+    }
+    let Some(hook) = app.update.get() else {
+        return deny(StatusCode::NOT_FOUND, "A atualização automática não está ligada neste servidor.");
+    };
+    let (Some(install), true) = (&hook.install, hook.updater.status().ready.is_some()) else {
+        return deny(StatusCode::CONFLICT, "Nenhuma atualização pronta para instalar.");
+    };
+    // Responde antes: instalar fecha o servidor que está respondendo.
+    let install = install.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        install();
+    });
+    Json(json!({ "ok": true })).into_response()
 }
 
 async fn backups_create(

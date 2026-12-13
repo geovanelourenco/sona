@@ -15,6 +15,26 @@ const MINIMIZED: &str = "--minimizado";
 struct State {
     url: Mutex<Option<String>>,
     bridge: Mutex<Option<Arc<Bridge>>>,
+    updater: Mutex<Option<Arc<sona_update::Updater>>>,
+}
+
+/// Para o áudio e sai. Com atualização pronta, roda o instalador (em silêncio);
+/// `relaunch` faz o instalador abrir o Sona Bridge de novo. O instalador do
+/// Bridge é para todos os usuários: o Windows pede a autorização de administrador.
+fn quit(app: &AppHandle, relaunch: bool) {
+    let st = app.state::<State>();
+    if let Some(b) = st.bridge.lock().unwrap().as_ref() {
+        b.shutdown();
+    }
+    if let Some(u) = st.updater.lock().unwrap().clone() {
+        if u.status().ready.is_some() {
+            match u.install(relaunch) {
+                Ok(()) => tracing::info!("instalando a atualização"),
+                Err(e) => tracing::warn!("atualização: {e}"),
+            }
+        }
+    }
+    app.exit(0);
 }
 
 fn show(app: &AppHandle) {
@@ -37,7 +57,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![MINIMIZED])))
-        .manage(State { url: Mutex::new(None), bridge: Mutex::new(None) })
+        .manage(State { url: Mutex::new(None), bridge: Mutex::new(None), updater: Mutex::new(None) })
         .setup(move |app| {
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data)?;
@@ -63,7 +83,20 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let _ = axum::serve(listener, router).await;
             });
+            // Atualização automática: confere em segundo plano; a bandeja avisa e oferece instalar.
+            let updater = sona_update::Updater::new(sona_update::Config {
+                base_url: std::env::var("SONA_UPDATE_URL")
+                    .ok()
+                    .filter(|u| !u.is_empty())
+                    .or_else(|| option_env!("SONA_UPDATE_URL").map(String::from))
+                    .unwrap_or_default(),
+                asset: "Sona-Bridge-Setup".into(),
+                dir: data.join("updates"),
+                current_build: option_env!("SONA_BUILD").unwrap_or("dev").into(),
+            });
+            updater.spawn();
             let st = app.state::<State>();
+            *st.updater.lock().unwrap() = Some(updater.clone());
             *st.url.lock().unwrap() = Some(format!("http://127.0.0.1:{port}"));
             *st.bridge.lock().unwrap() = Some(bridge);
             if !minimized {
@@ -74,8 +107,26 @@ fn main() {
             let open = MenuItem::with_id(app, "abrir", "Abrir o Sona Bridge", true, None::<&str>)?;
             let auto = CheckMenuItem::with_id(app, "auto", "Iniciar com o Windows", true, autostart, None::<&str>)?;
             let exit = MenuItem::with_id(app, "sair", "Sair (para o áudio)", true, None::<&str>)?;
-            let menu =
-                Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &auto, &PredefinedMenuItem::separator(app)?, &exit])?;
+            let upd = MenuItem::with_id(app, "atualizar", "Atualização: nenhuma", false, None::<&str>)?;
+            let menu = Menu::with_items(
+                app,
+                &[&open, &PredefinedMenuItem::separator(app)?, &upd, &auto, &PredefinedMenuItem::separator(app)?, &exit],
+            )?;
+            // A bandeja mostra "Reiniciar e atualizar (versão)" quando há atualização pronta.
+            let upd2 = upd.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                match updater.status().ready {
+                    Some(r) => {
+                        let _ = upd2.set_text(format!("Reiniciar e atualizar ({})", r.version));
+                        let _ = upd2.set_enabled(true);
+                    }
+                    None => {
+                        let _ = upd2.set_text("Atualização: nenhuma");
+                        let _ = upd2.set_enabled(false);
+                    }
+                }
+            });
             let auto2 = auto.clone();
             TrayIconBuilder::with_id("sona-bridge")
                 .icon(app.default_window_icon().cloned().expect("ícone"))
@@ -90,12 +141,8 @@ fn main() {
                         let _ = if on { al.disable() } else { al.enable() };
                         let _ = auto2.set_checked(al.is_enabled().unwrap_or(false));
                     }
-                    "sair" => {
-                        if let Some(b) = app.state::<State>().bridge.lock().unwrap().as_ref() {
-                            b.shutdown();
-                        }
-                        app.exit(0);
-                    }
+                    "atualizar" => quit(app, true),
+                    "sair" => quit(app, false),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, ev| {

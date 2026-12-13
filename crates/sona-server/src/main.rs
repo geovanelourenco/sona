@@ -135,6 +135,7 @@ fn devices() {
 
 async fn serve(args: ServeArgs) {
     let opts = sona_server::Options {
+        update: None,
         data: args.data,
         bind: args.bind,
         port: args.port,

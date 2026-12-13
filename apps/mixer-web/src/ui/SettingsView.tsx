@@ -4,6 +4,7 @@ import { ShowBackups } from './ShowBackups';
 import { DeskSettings, InterfaceSettings, LibrarySettings, PlayerSettings, ShortcutsSettings } from './SettingsSections';
 import { AccessSettings, VersionInfo } from './Settings';
 import { Btn, Card, cx } from './kit';
+import { UpdateSettings } from './UpdateSettings';
 
 /** Apaga os caches do navegador desta página (Cache Storage e service workers) e recarrega. */
 async function clearCache() {
@@ -66,6 +67,7 @@ export function SettingsView({ onAccessChanged }: { onAccessChanged: () => void 
           <div className="p-6">
             <h2 className="mb-4 text-[16px] font-bold text-hi">Sobre</h2>
             <VersionInfo />
+            <UpdateSettings />
             <Card title="Cache da janela">
               <p className="text-[12px] text-subtle">Se a tela parecer de uma versão antiga depois de atualizar, limpe o cache e recarregue. Não apaga mixer, cenas nem músicas: esses dados ficam no servidor.</p>
               <Btn onClick={() => void clearCache()}>Limpar cache e recarregar</Btn>

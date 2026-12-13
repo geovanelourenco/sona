@@ -176,6 +176,38 @@ saída escolhida deste computador, com volume próprio. Não muda o que vai para
 OBS nem para o servidor. Mudar só o volume não reconecta. Sem destino de
 recepção, o bridge recebe só para a escuta.
 
+## 5f. Atualização automática (crate `sona-update`)
+
+Modelo do Lumo (`desktop/src/update.ts`): o instalador novo é **baixado em
+segundo plano, conferido e só então anunciado**; nada é instalado sem o operador.
+
+- **Publicação:** a cada push na `main`, o workflow `desktop.yml` publica na
+  Release `instaladores-main` os arquivos `Sona-Setup.exe` e `Sona-Setup.json`
+  (e `Sona-Bridge-Setup.*`). O JSON tem `version`, `build` (commit), `sha256` e
+  `size`. O endereço vem de `SONA_UPDATE_URL` (variável do repositório; padrão:
+  `https://github.com/<repo>/releases/download/instaladores-main`). Só builds da
+  `main` carregam o endereço; os demais ficam com a atualização desligada. O
+  endereço precisa ser **legível sem login**: repositório privado exige outro
+  endereço público (ver pendências no checklist).
+- **App:** confere 20 s depois de abrir e a cada 6 h. `build` igual ao instalado,
+  sem `build` ou sem sha256: nada. Baixa para `<dados>/updates/`, confere o
+  sha256 (corrompido é apagado) e marca "pronta". Build `dev` ou sem endereço:
+  desligado.
+- **Aviso:** `GET /api/update` (sessão): `{enabled, checking, ready{version,build},
+  error, current, can_install}`; `POST /api/update/check` confere agora;
+  `POST /api/update/install` reinicia para instalar (só neste computador e só com
+  atualização pronta). A tela mostra a faixa "Nova versão pronta" com
+  "Reiniciar e atualizar" (pergunta antes, e avisa se há transmissão no ar) e
+  "Depois"; Configurações → Sobre mostra o estado e "Verificar agora".
+- **Instalação:** o instalador do Tauri (NSIS) roda com `/S` (silencioso; fecha o
+  app em uso) e `/R` (abre o app de novo). Acontece em "Reiniciar e atualizar" ou
+  ao sair do app pela bandeja (sem `/R`: quem saiu quer ficar fora). O Sona
+  instala por usuário (sem aviso do Windows). O Sona Bridge instala para todos
+  os usuários: o Windows pede autorização de administrador.
+- **Fora do escopo:** assinatura de código (o SmartScreen avisa como hoje),
+  atualização do servidor de linha de comando (só avisa se habilitado; não instala)
+  e reverter versão.
+
 ## 6. Protocolo de controle (WebSocket `/api/ws?token=…`)
 
 Cliente → servidor:
