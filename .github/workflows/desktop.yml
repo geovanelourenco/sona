@@ -15,10 +15,13 @@ jobs:
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
       # Identificação do build: aparece em Configurações e avisa tela em cache.
       SONA_BUILD: ${{ github.sha }}
+      # Repo público de releases do Lumoverso: cada app tem uma Release fixa (aqui, "sona")
+      # que este workflow sobrescreve. O app só lê a pasta dessa Release, então não vê a dos outros.
+      LUMOVERSO_REPO: ${{ vars.LUMOVERSO_REPO || 'geovanelourenco/lumoverso' }}
       # Atualização automática: só os instaladores gerados da main apontam para a
-      # publicação da main (a Release "instaladores-main", abaixo). Sobrescreva com
+      # publicação pública (Release "sona" do repo do Lumoverso, abaixo). Sobrescreva com
       # a variável do repositório SONA_UPDATE_URL se publicar em outro endereço.
-      SONA_UPDATE_URL: ${{ github.ref_name == 'main' && (vars.SONA_UPDATE_URL || format('https://github.com/{0}/releases/download/instaladores-main', github.repository)) || '' }}
+      SONA_UPDATE_URL: ${{ github.ref_name == 'main' && (vars.SONA_UPDATE_URL || format('https://github.com/{0}/releases/download/sona', vars.LUMOVERSO_REPO || 'geovanelourenco/lumoverso')) || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -87,3 +90,23 @@ jobs:
             Nada aqui foi validado com a Ui24R; ver docs/spec/checklist.md.
           files: saida/*
           overwrite_files: true
+      - name: Publicar no repo público do Lumoverso (Release "sona")
+        if: github.ref_name == 'main'
+        shell: pwsh
+        env:
+          # Token com escrita só no repo público (Contents: read and write). O GITHUB_TOKEN não escreve em outro repo.
+          GH_TOKEN: ${{ secrets.LUMOVERSO_RELEASES_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) { Write-Host "::warning::Falta o secret LUMOVERSO_RELEASES_TOKEN: nada publicado em $env:LUMOVERSO_REPO"; exit 0 }
+          $tag = 'sona'
+          gh release view $tag -R $env:LUMOVERSO_REPO *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag -R $env:LUMOVERSO_REPO --title 'Sona (Windows)' --latest=false --notes 'Instaladores do Sona e do Sona Bridge. Sempre o build mais novo da main; o app instalado se atualiza sozinho a partir daqui.'
+            if ($LASTEXITCODE -ne 0) { throw 'Não consegui criar a Release sona' }
+          }
+          # Instaladores antes das descrições: o .json (com o sha256) nunca aponta para um arquivo que ainda não chegou.
+          gh release upload $tag -R $env:LUMOVERSO_REPO saida/Sona-Setup.exe saida/Sona-Bridge-Setup.exe saida/sona-linha-de-comando-windows.zip saida/plugin-obs-sona-windows.zip --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao enviar os instaladores' }
+          gh release upload $tag -R $env:LUMOVERSO_REPO saida/Sona-Setup.json saida/Sona-Bridge-Setup.json --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao enviar as descrições' }
+          gh release edit $tag -R $env:LUMOVERSO_REPO --notes "Instaladores do Sona e do Sona Bridge para Windows. Build $env:SONA_BUILD (main). Não assinados: o SmartScreen avisa na primeira execução. O app instalado se atualiza sozinho a partir daqui."

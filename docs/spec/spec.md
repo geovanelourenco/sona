@@ -214,14 +214,19 @@ recepção, o bridge recebe só para a escuta.
 Modelo do Lumo (`desktop/src/update.ts`): o instalador novo é **baixado em
 segundo plano, conferido e só então anunciado**; nada é instalado sem o operador.
 
-- **Publicação:** a cada push na `main`, o workflow `desktop.yml` publica na
-  Release `instaladores-main` os arquivos `Sona-Setup.exe` e `Sona-Setup.json`
-  (e `Sona-Bridge-Setup.*`). O JSON tem `version`, `build` (commit), `sha256` e
+- **Publicação:** a cada push na `main`, o workflow `desktop.yml` publica os
+  arquivos `Sona-Setup.exe` e `Sona-Setup.json` (e `Sona-Bridge-Setup.*`) na
+  Release fixa `sona` do repositório público do Lumoverso
+  (`geovanelourenco/lumoverso`, variável `LUMOVERSO_REPO`), com o token do secret
+  `LUMOVERSO_RELEASES_TOKEN` (escrita só nesse repositório). Cada app do
+  Lumoverso tem a sua Release fixa (`lumo`, `sona`, `prism`) e só lê a pasta
+  dela. Continua publicando também na Release `instaladores-<branch>` deste
+  repositório (os apps instalados antes da mudança atualizam de lá e passam a
+  ler o endereço novo). O JSON tem `version`, `build` (commit), `sha256` e
   `size`. O endereço vem de `SONA_UPDATE_URL` (variável do repositório; padrão:
-  `https://github.com/<repo>/releases/download/instaladores-main`). Só builds da
-  `main` carregam o endereço; os demais ficam com a atualização desligada. O
-  endereço precisa ser **legível sem login**: repositório privado exige outro
-  endereço público (ver pendências no checklist).
+  `https://github.com/geovanelourenco/lumoverso/releases/download/sona`). Só
+  builds da `main` carregam o endereço; os demais ficam com a atualização
+  desligada.
 - **App:** confere 20 s depois de abrir e a cada 6 h. `build` igual ao instalado,
   sem `build` ou sem sha256: nada. Baixa para `<dados>/updates/`, confere o
   sha256 (corrompido é apagado) e marca "pronta". Build `dev` ou sem endereço:
